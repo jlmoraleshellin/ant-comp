@@ -17,7 +17,7 @@ source "${SAPIA_PRELUDE:?}"
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put `bindcraft` on PATH (and, off a shared cache, either point
 # BINDCRAFT_AF2_PARAMS at the AlphaFold parameters or let ~/.cache/bindcraft fill).
-sapia_activate SAPIA_ACTIVATE_BINDCRAFT2
+sapia_activate
 
 # Manifest columns (tab-separated). Names are prefixed to stay clear of bash's own
 # special variables — a plain assignment to one of those fails under `set -e` with

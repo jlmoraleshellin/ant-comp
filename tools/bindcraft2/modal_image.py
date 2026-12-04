@@ -15,15 +15,13 @@ reasons that file gives:
 
 The AlphaFold parameters (~5.3 GB) are NOT baked in: they download on first use into
 ``$XDG_CACHE_HOME/bindcraft``, which is a Volume
-(``SAPIA_MODAL_VOLUME_BINDCRAFT_CACHE``, default ``bindcraft-cache``) so later tasks
+(``VOLUMES`` below, default ``bindcraft-cache``, renamable under ``[modal.volumes]``) so later tasks
 reuse them. Warm it with a single one-target campaign before fanning out, or several
 first containers will each pull the same 5.3 GB. ``BINDCRAFT_AF2_PARAMS`` in ``.env``
 overrides the location entirely.
 """
 
 import modal
-
-from prosapia.core.executors.modal import get_named_volume
 
 # Mount point for the AlphaFold-parameter Volume.
 #
@@ -142,9 +140,4 @@ def image() -> modal.Image:
     )
 
 
-def volumes() -> dict[str, modal.Volume]:
-    return {
-        CACHE_DIR: get_named_volume(
-            "SAPIA_MODAL_VOLUME_BINDCRAFT_CACHE", "bindcraft-cache"
-        )
-    }
+VOLUMES = {CACHE_DIR: "bindcraft-cache"}

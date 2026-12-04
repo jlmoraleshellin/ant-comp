@@ -46,7 +46,7 @@ Consequences that shape how you drive it:
   `hIL7RA`, `dynorphin_a`.
 - **Child run (`-t <table>`)** — one campaign per ready row, targets from
   `-i/--input-column` (default `pdb_path` — set it to whatever column actually holds your
-  target, e.g. `mkcomplex_path`, `chainsel_path`). Mints a child table.
+  target, e.g. `chainsel_path`). Mints a child table.
 - **Multi-target run (`--targets <file>`)** — one campaign, several targets, **one
   binder** optimised against all of them. A different experiment from either of the
   above; see the next section.
@@ -217,9 +217,9 @@ redesign the sequences with `atomium` or `proteinmpnn` and finish the campaign w
 workspace's own tools:
 
 ```bash
-sapia run bindcraft2 <run_dir> -t table0 -l traj \
+sapia run bindcraft2 <run_dir> -t table0 --table-label traj \
     --trajectory-only --max-trajectories 40 --hotspots 'A54,A56'
-sapia collect bindcraft2 <run_dir> -t <the table the run reserved> -l traj
+sapia collect bindcraft2 <run_dir> -t <the table the run reserved>
 ```
 
 `sapia collect` needs no `--stage`: the run records `trajectory_only` in the out_dir
@@ -274,16 +274,18 @@ in its sidecar that its campaigns live in an earlier run's out_dir. Collect foll
 record instead of assuming the two coincide.
 
 ```bash
-# 1. one FULL campaign, reserving table0. Collect its backbones.
-sapia run bindcraft2 R -l traj --hotspots 'A54,A56' --num-designs 10
-sapia collect bindcraft2 R -t table0 -l traj --stage trajectories
+# 1. one FULL campaign. A root run reserves table0. Collect its backbones.
+sapia run bindcraft2 R --hotspots 'A54,A56' --num-designs 10
+sapia collect bindcraft2 R -t table0 --stage trajectories
 
 # 2. the SAME campaign's accepted designs, into table0_bc2. No GPU.
-sapia run bindcraft2 R --table-label bc2 --reuse-campaigns table1:traj
-sapia collect bindcraft2 R -t table1_bc2 --stage ranked
+#    The reuse spec names the table the first run collected into; its leaf is the bare
+#    tool name, so there is no ":LABEL" to add.
+sapia run bindcraft2 R --table-label bc2 --reuse-campaigns table0
+sapia collect bindcraft2 R -t table0_bc2 --stage ranked
 
-# 3. the atomium branch off the backbones, reserving table2
-sapia run atomium R -t table0 -i bindcraft2_traj_path --chains-to-design <binder chain>
+# 3. the atomium branch off the backbones, reserving table1
+sapia run atomium R -t table0 -i bindcraft2_path --chains-to-design <binder chain>
 ```
 
 Pass the **same `-t` the original run used** (here `table0`). The collector maps each
@@ -292,28 +294,29 @@ ready design to a campaign folder by name, and those folders are named after the
 after backbones and find none. A root campaign needs no `-t` at all; the reuse run reads
 the group names off disk.
 
-### The two labels are different things, and one of them is mandatory
+### `--table-label` is the only label, and it is mandatory on a fork
 
-| Flag | Names | Omit it and… |
-| --- | --- | --- |
-| `-l/--dir-label` | the out_dir leaf and the column prefix (`bindcraft2_traj_path`) | both tables' columns are `bindcraft2_*`, with no way to tell a backbone from a validated complex |
-| `--table-label` | the table itself (`table1_bc2` instead of `table1`) | **the second run silently reserves the first run's table** |
+bindcraft2 is a **create** tool, so since the 2026-12-04 pin bump it has no `-l/--dir-label`
+— argparse rejects it. Its leaf is always `bindcraft2`, and **both** tables above carry
+identically-named `bindcraft2_*` columns. That is not a collision: they are different tables,
+and which one you point `-t` at is what says backbone or validated complex.
 
-That second one is the trap, and it is silent. `derive_new_table` names a child
-`table<gen>[_<label>]` from the parent's generation, so two unlabelled runs off `table0`
-both derive `table1` — and `register_table` treats identical lineage as idempotent rather
-than as a conflict. No warning; the two runs just share a table. **Give every fork a
-`--table-label`.** Both labels have to match between `run` and `collect`.
+`--table-label` names the table itself (`table0_bc2` instead of `table0`), and omitting it on
+a fork is a **silent** trap. `derive_new_table` names a table `table<gen>[_<label>]` from the
+parent's generation, so two unlabelled runs off the same parent derive the same name — and
+`register_table` treats identical lineage as idempotent rather than as a conflict. No warning;
+the two runs just share a table, and the second run's columns overwrite the first's on the
+same rows. **Give every fork a `--table-label`**, and pass the resulting table name to
+`collect`.
 
-Note the resulting name: a child of `table0` labelled `bc2` is `table1_bc2`, not `table2`.
-`table2` is gen 2 — what the atomium run off `table1` reserves.
+Note the resulting name: a second ROOT run labelled `bc2` is `table0_bc2` — gen 0, like the
+run it forks from. `table1` is gen 1, what the atomium run off `table0` reserves.
 
 ### The lineage is a fork, joined on `hash`
 
 ```
-table0  targets
-  ├ table1      bindcraft2 backbones (-l traj) ──→ table2 atomium ──→ boltz / usalign / cms
-  └ table1_bc2  bindcraft2 ranked    (-l bc2)      BindCraft2's own answer
+table0      bindcraft2 backbones ──→ table1 atomium ──→ boltz / usalign / cms
+table0_bc2  bindcraft2 ranked        BindCraft2's own answer (same GPU hours, --reuse-campaigns)
 ```
 
 Each branch is an ordinary generation — `create` mints a child, `lookup` walks up, so
@@ -321,13 +324,14 @@ Each branch is an ordinary generation — `create` mints a child, `lookup` walks
 bending; there is simply one more generation than a plain campaign has.
 
 The two bindcraft2 tables are **siblings**, not ancestor and descendant, so pair them
-with BindCraft2's own join key rather than with lineage: `bindcraft2_traj_hash` on a
-backbone equals `bindcraft2_bc2_hash` on every accepted design that came from it. One
+with BindCraft2's own join key rather than with lineage: `bindcraft2_hash` on a backbone
+(in `table0`) equals `bindcraft2_hash` on every accepted design that came from it (in
+`table0_bc2`) — one column name, two tables. One
 backbone can yield several (`_seq0`, `_seq1`, … up to `kept_sequences`), so it is a
 one-to-many join.
 
-Compare like with like: `table1_bc2` carries BC2's own AF2 numbers, the atomium branch
-carries Boltz's. The honest comparison is Boltz-on-both — predict `table1_bc2`'s
+Compare like with like: `table0_bc2` carries BC2's own AF2 numbers, the atomium branch
+carries Boltz's. The honest comparison is Boltz-on-both — predict `table0_bc2`'s
 sequences too (`-i bindcraft2_bc2_sequence`) rather than reading BC2's `i_pTM` against
 Boltz's.
 
@@ -335,7 +339,7 @@ Boltz's.
 
 ~5.3 GB, downloaded on first use into `$XDG_CACHE_HOME/bindcraft` — mounted at
 `/bindcraft_cache` from the `bindcraft-cache` Volume
-(`SAPIA_MODAL_VOLUME_BINDCRAFT_CACHE`). ProteinMPNN's weights ship inside the package, so
+(declared as `VOLUMES` in `modal_image.py`, renamable under `[modal.volumes]` in `prosapia.toml`). ProteinMPNN's weights ship inside the package, so
 these are the only download.
 
 **Warm it with one campaign before fanning out.** Submit N targets cold and N containers

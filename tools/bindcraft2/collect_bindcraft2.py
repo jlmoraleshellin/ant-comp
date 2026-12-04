@@ -375,8 +375,9 @@ def add_collect_bindcraft2_args(parser: ArgumentParser) -> None:
         "otherwise. 'trajectories' takes the hallucinated backbones before any "
         "sequence redesign; 'refolded' takes every scored candidate, rejects "
         "included, with its `outcome` and `failed_filters`; 'ranked' takes only what "
-        "the campaign accepted. Override with -l/--dir-label to keep two stages of "
-        "one run in separate columns.",
+        "the campaign accepted. To keep two stages of one run apart, give each its own "
+        "--table-label on the RUN: bindcraft2 is a create tool, so both stages write "
+        "identically-named bindcraft2_* columns and only the child table separates them.",
     )
     parser.add_argument(
         "--metrics",

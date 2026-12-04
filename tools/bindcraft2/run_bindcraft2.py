@@ -202,8 +202,9 @@ def add_run_bindcraft2_args(parser: ArgumentParser) -> None:
         default=None,
         metavar="TABLE[:LABEL]",
         help="Submit nothing; reserve a table over the campaigns an EARLIER "
-        "bindcraft2 run already wrote, named by the table it collected into (and its "
-        "-l label, if any). Use it to collect a second stage of one campaign into a "
+        "bindcraft2 run already wrote, named by the table it collected into (:LABEL is "
+        "only for run_dirs from before the 2026-12-04 pin bump, when create tools still "
+        "had -l). Use it to collect a second stage of one campaign into a "
         "second table -- e.g. the backbones into one and BindCraft2's own accepted "
         "designs into another, from the same GPU hours. Pass the SAME -t the "
         "original run used, so the design groups still line up, and pick the stage "
@@ -618,7 +619,9 @@ def resolve_reuse_root(spec: str, run_dir: Path) -> Path:
     """``TABLE[:LABEL]`` -> the campaigns dir of an earlier bindcraft2 run.
 
     A run's outputs live at ``run_dir/<the table it reserved>/<leaf>/campaigns``, so
-    naming that table (and the ``-l`` label it used, if any) is enough to find them.
+    naming that table is enough to find them. ``:LABEL`` is kept only for run_dirs written
+    before 2026-12-04: a create tool has had no ``-l`` since that pin bump, so its leaf is
+    always ``bindcraft2`` and a new run_dir never needs the label.
     """
     table, _, label = spec.partition(":")
     if not table:
@@ -630,8 +633,9 @@ def resolve_reuse_root(spec: str, run_dir: Path) -> Path:
     if not root.is_dir():
         raise FileNotFoundError(
             f"--reuse-campaigns {spec!r} points at {root}, which does not exist. "
-            f"Name the table the earlier bindcraft2 run collected into, plus its "
-            f"-l label after a colon if it used one."
+            f"Name the table the earlier bindcraft2 run collected into. A run_dir "
+            f"written before 2026-12-04 may also need that run's -l label after a "
+            f"colon; runs since then have no -l and so no label."
         )
     return root
 
