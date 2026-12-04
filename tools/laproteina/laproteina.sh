@@ -17,7 +17,7 @@ source "${SAPIA_PRELUDE:?}"
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put `complexa` on PATH and set COMPLEXA_HOME to the LPC checkout.
 # A no-op under Modal, where modal_image.py provides both.
-sapia_activate SAPIA_ACTIVATE_LAPROTEINA
+sapia_activate
 
 # Manifest columns (tab-separated). Names are prefixed to stay clear of bash's own
 # special variables — a plain assignment to one of those fails under `set -e` with

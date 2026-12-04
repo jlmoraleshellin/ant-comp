@@ -83,10 +83,12 @@ Same division of labour as `bindcraft2 --trajectory-only`.
 
 ## Two Volumes, and why the second one exists
 
-| Mount | Volume (`.env` key, default) | Holds |
+Both are declared as `VOLUMES` in `modal_image.py` and can be renamed under `[modal.volumes]` in `prosapia.toml`; this workspace uses the defaults.
+
+| Mount | Default Volume name | Holds |
 | --- | --- | --- |
-| `/ckpts` | `SAPIA_MODAL_VOLUME_LPC_CKPT`, `lpc-checkpoints` | `complexa.ckpt` (2.7 GB) + `complexa_ae.ckpt` (3.8 GB) |
-| `/lpc_assets` | `SAPIA_MODAL_VOLUME_LPC_ASSETS`, `lpc-assets` | `configs/targets/targets_dict.yaml` + `data/target_data/` |
+| `/ckpts` | `lpc-checkpoints` | `complexa.ckpt` (2.7 GB) + `complexa_ae.ckpt` (3.8 GB) |
+| `/lpc_assets` | `lpc-assets` | `configs/targets/targets_dict.yaml` + `data/target_data/` |
 
 The checkpoints are public on NGC — plain `wget`, **no account and no API key**
 (verified: the endpoint 302s to a signed URL and returns 200 unauthenticated). But

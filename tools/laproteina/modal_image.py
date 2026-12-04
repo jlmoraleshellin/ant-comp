@@ -14,7 +14,7 @@ parameters and a RoseTTAFold3 checkpoint per container.
 **Two things are NOT baked into the image:**
 
 * **The checkpoints** (``complexa.ckpt`` 2.7 GB + ``complexa_ae.ckpt`` 3.8 GB) live
-  on a Volume (``SAPIA_MODAL_VOLUME_LPC_CKPT``, default ``lpc-checkpoints``) mounted
+  on a Volume (``VOLUMES`` below, default ``lpc-checkpoints``) mounted
   at ``/ckpts``. They are public on NGC and need no credentials, but 6.5 GB per
   container is not something to re-download per task. Populate the Volume once; see
   the laproteina skill.
@@ -22,14 +22,12 @@ parameters and a RoseTTAFold3 checkpoint per container.
 * **The target registry.** LPC resolves ``--task-name`` against
   ``configs/targets/targets_dict.yaml`` *inside its own checkout*, so a target added
   locally does not exist in a freshly cloned image. The assets Volume
-  (``SAPIA_MODAL_VOLUME_LPC_ASSETS``, default ``lpc-assets``) is mounted at
+  (``VOLUMES`` below, default ``lpc-assets``) is mounted at
   ``/lpc_assets`` and the task script overlays it onto the checkout before running.
   Put the campaign's ``targets_dict.yaml`` and its ``data/target_data/`` tree there.
 """
 
 import modal
-
-from prosapia.core.executors.modal import get_named_volume
 
 CKPT_DIR = "/ckpts"
 ASSETS_DIR = "/lpc_assets"
@@ -156,8 +154,7 @@ def image() -> modal.Image:
     )
 
 
-def volumes() -> dict[str, modal.Volume]:
-    return {
-        CKPT_DIR: get_named_volume("SAPIA_MODAL_VOLUME_LPC_CKPT", "lpc-checkpoints"),
-        ASSETS_DIR: get_named_volume("SAPIA_MODAL_VOLUME_LPC_ASSETS", "lpc-assets"),
-    }
+VOLUMES = {
+    CKPT_DIR: "lpc-checkpoints",
+    ASSETS_DIR: "lpc-assets",
+}
