@@ -106,7 +106,7 @@ sapia run boltzconf <run_dir> -t <table> -i boltz_path --binder-chains D --targe
 | `--designs-per-task` | `20` | |
 | `-l/--dir-label` | empty | Own output dir and column prefix: a second boltz leaf or a second cutoff on one table |
 
-Resources: 2 CPU, 4 GiB, 30 min per task; Modal image is `debian_slim` + `gemmi==0.7.5` + `numpy==2.5.3`. **On vib, `.env` has no `SAPIA_ACTIVATE_BOLTZCONF`** (the shared `prosapia_python.sh` would serve), so every task dies at activation until one is added; signature: `.err` holds `sapia: set SAPIA_ACTIVATE_BOLTZCONF in your .env to a tool activation script`.
+Resources: 2 CPU, 4 GiB, 30 min per task; Modal image is `debian_slim` + `gemmi==0.7.5` + `numpy==2.5.3`. **On vib it is ready to run**: the task script calls `sapia_activate_workspace`, so it runs in the env `sapia` was submitted from (the workspace venv on vib, the image on Modal), so it needs **no `[activation]` entry in `prosapia.toml` and no activation script at all**. (Before the 2026-12-04 pin bump it had no activation entry and every vib task died at activation; that is fixed.)
 
 ## Gotchas, with their signatures
 
