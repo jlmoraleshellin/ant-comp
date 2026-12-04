@@ -3,7 +3,9 @@
 Collect propka results into the table.
 
 Reads the per-design <name>.tsv files propka_worker.py wrote under
-<run_dir>/<table>/propka[_<label>]/ and merges them back as <prefix>_status,
+<run_dir>/<table>/propka[_<label>]/.submissions/<NN>/ (newest submission that lists a
+design in its propka_tasks/ answers for it; a leaf from before submission dirs is read
+as the oldest one) and merges them back as <prefix>_status,
 <prefix>_path (the structure PROPKA actually read: a converted PDB when the input was a
 CIF) and one <prefix>_<field> column per metric. Every column and how to read it:
 ``.claude/skills/propka/SKILL.md``.
@@ -15,8 +17,16 @@ KeyError.
            _sequence, expect_binder_len, chain_ids_found, centres_source, free_only, centres_n /
            centres_reported / centres_his_ok / centres_pka_ok, the stripped-hydrogen and
            warning counts (gate on n_propka_warnings_FREE; the complex count is the
-           target's), the binder's terminal groups per run and term_groups_match, the pH
-           echo (ph_values, reference_ph, release_factors, f_model) and n_binder_his_no_pka.
+           target's), the binder's terminal groups per run and term_groups_match, the
+           terminal-placeholder echo and clash columns (nterm_ext / cterm_ext, always
+           written; nterm_ext_min_dist / cterm_ext_min_dist, SMALLER IS WORSE, NA when
+           the flag was off; nterm_ext_n_contacts / cterm_ext_n_contacts, fewer is more
+           exposed), n_term_groups_complex / _free (ALL N+ and C- groups propka built in
+           each run, every chain: the target's termini made visible), the pH echo
+           (ph_values, reference_ph, release_factors, f_model) and n_binder_his_no_pka.
+           The N cap (ALA) RELOCATES the N+ one residue upstream, where the construct's
+           start Met carries it; the C cap (GLY, no OXT) REMOVES the C- and does not
+           model the tag.
   science  per centre k (first MAX_CENTRE_COLUMNS): centre<k>_chain / _resnum /
            _pka_complex / _pka_free / _dpka / _buried_* / _n_coupled_*; per_centre_pka_detail,
            min_dpka, n_centres_coupled, n_binder_his, binder_his_pka; the pH layer
@@ -32,8 +42,18 @@ Statuses: 'OK'; 'error: ...' (unresolvable structure or centres, a missing or
 unreadable file, an absent binder chain, no partner chain without --free-only, a
 residue number that is not in the chain, a centre that is not a histidine or whose
 number repeats, a binder length disagreeing with --expect-binder-len-col, a PROPKA
-failure, a centre PROPKA reported no pKa for, a crashed worker); 'missing' when the
-design has no TSV.
+failure, a centre PROPKA reported no pKa for, a terminal placeholder that could not be
+built or that PROPKA did not put the charged terminus on, a crashed worker); 'missing'
+when the newest submission listing the design has no TSV for it, or no submission has one.
+
+nterm_ext / cterm_ext are REQUIRED on an OK row, as every other echo column is, with
+ONE exception: an OK TSV carrying NEITHER column predates the terminal-extension flags,
+was therefore uncapped, and is recorded as nterm_ext = cterm_ext = 'none' (its
+n_term_groups_* stay NA; the old worker never counted them). Collect prints how many
+OK rows that applied to. A TSV with only one of the two is a breach. The four clash
+columns follow the row's own echo: required when that cap was on, NA when it was off.
+Collect also prints, per enabled cap, how many OK rows have it closer than 2.0 A
+(propka's heavy-atom bonding cutoff) -- a count, never a gate.
 """
 
 from collections.abc import Iterable
@@ -42,6 +62,7 @@ from typing import Any
 
 import pandas as pd
 from prosapia.core import CollectCtx, CollectEach, Collected, DesignCtx
+from prosapia.core.naming import submission_dirs
 
 # The pH-dependence column names depend on the run's --ph-values / --release-factors, so
 # they are rebuilt per row from that row's own echo, with the SAME functions the worker
@@ -56,12 +77,18 @@ from .propka_worker import (
     DEFAULT_PH_VALUES,
     DEFAULT_REFERENCE_PH,
     DEFAULT_RELEASE_FACTORS,
+    C_TERM_EXTENSIONS,
     MAX_CENTRE_COLUMNS,
+    N_TERM_EXTENSIONS,
     derived_columns,
     parse_ph_values,
     parse_reference_ph,
     parse_release_factors,
 )
+
+# Every value each extension echo may hold.
+EXT_ALLOWED = {"nterm_ext": frozenset(N_TERM_EXTENSIONS),
+               "cterm_ext": frozenset(C_TERM_EXTENSIONS)}
 
 # The pH columns for the DEFAULT flags; a run with other flags writes other names.
 DEFAULT_DERIVED = derived_columns(
@@ -107,6 +134,9 @@ STR_COLUMNS = [
     "ph_release_saturated",
     "binder_term_groups_complex",
     "binder_term_groups_free",
+    # 'none' or the placeholder residue name; written on every row this tool wrote.
+    "nterm_ext",
+    "cterm_ext",
     "per_centre_pka_detail",
     "binder_his_pka",
     # Empty when the fold-stability pass succeeded; else why every other stab_* is NA.
@@ -131,6 +161,11 @@ INT_COLUMNS = [
     "n_binder_his_no_pka",
     "n_centres_coupled",
     "term_groups_match",
+    "nterm_ext_n_contacts",
+    "cterm_ext_n_contacts",
+    # ALL N+ and C- groups propka built per run, every chain: the target's termini.
+    "n_term_groups_complex",
+    "n_term_groups_free",
     # stab_n_his_groups MUST equal centres_n: it catches a centre that matched no group.
     "stab_n_groups_titrated",
     "stab_n_his_groups",
@@ -139,6 +174,10 @@ INT_COLUMNS = [
 ]
 FLOAT_COLUMNS = [
     "min_dpka",
+    # Angstrom. SMALLER IS WORSE: the closest non-bonded heavy atom of the complex to
+    # the placeholder. NA when that extension was off.
+    "nterm_ext_min_dist",
+    "cterm_ext_min_dist",
     "stab_profile_check_maxdiff",
     "stab_share_check",
     "stab_opt_ph",
@@ -175,6 +214,7 @@ SCIENCE_COLUMNS = [
 # Columns that need the complex run: NA by construction on a free_only row.
 _COMPLEX_ONLY = {
     "n_propka_warnings_complex",
+    "n_term_groups_complex",
     "binder_term_groups_complex",
     "term_groups_match",
     "n_centres_coupled",
@@ -191,6 +231,16 @@ OPTIONAL_ON_OK = {
     "expect_binder_len",
     "binder_term_groups_complex",
     "binder_term_groups_free",
+    # Conditional, checked in one(): REQUIRED exactly when the row's own echo says
+    # that cap was on, NA exactly when it says 'none'.
+    "nterm_ext_min_dist",
+    "cterm_ext_min_dist",
+    "nterm_ext_n_contacts",
+    "cterm_ext_n_contacts",
+    # Conditional, checked in one(): required on every OK row written by a worker that
+    # knows them; absent only from a pre-extension TSV (see LEGACY_EXT below).
+    "n_term_groups_complex",
+    "n_term_groups_free",
     "stab_n_groups_titrated",
     "stab_n_his_groups",
     "stab_profile_check_maxdiff",
@@ -242,7 +292,23 @@ def _present(row: pd.Series, col: str) -> Any | None:
     return value
 
 
-def _report_stab_errors(out_dir: Path) -> None:
+def _answering_tsvs(leaf_dir: Path) -> list[Path]:
+    """Per design name, the TSV collect answers from: newest listing submission first,
+    then a flat leaf's own TSVs for names no submission listed."""
+    subs = submission_dirs(leaf_dir)
+    seen: set[str] = set()
+    out: list[Path] = []
+    for sub in subs + ([leaf_dir] if subs[-1] != leaf_dir else []):
+        for tsv_path in sorted(sub.glob("*.tsv")):
+            if tsv_path.stem not in seen:
+                out.append(tsv_path)
+                seen.add(tsv_path.stem)
+        if sub != leaf_dir:
+            seen |= _submitted(sub)
+    return out
+
+
+def _report_stab_errors(leaf_dir: Path) -> None:
     """Print how many OK rows of this leaf carry a stab_error, ALWAYS (including 0).
 
     The stability block is non-fatal, so a systematic failure would otherwise read as
@@ -250,7 +316,7 @@ def _report_stab_errors(out_dir: Path) -> None:
     """
     rows = 0
     with_error = 0
-    for tsv_path in sorted(out_dir.glob("*.tsv")):
+    for tsv_path in _answering_tsvs(leaf_dir):
         try:
             frame = pd.read_csv(tsv_path, sep="\t", dtype=str, keep_default_na=False)
         except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError):
@@ -272,14 +338,108 @@ def _report_stab_errors(out_dir: Path) -> None:
             )
 
 
+# The extension echo columns, and what a TSV that predates them answers. A TSV with
+# NEITHER column was written before the flags existed, so it was uncapped: 'none' is
+# what it measured, not a default. A TSV with only one of them is a breach.
+EXT_ECHO = ("nterm_ext", "cterm_ext")
+LEGACY_EXT = "none"
+# Reported at collect, not applied: propka bonds two heavy atoms closer than 2.0 A
+# (propka/bonds.py DEFAULT_DISTANCE, 3.5.1), so a cap atom inside it is bonded to
+# something it should not be. The tool gates on nothing; this only sizes the problem.
+CLASH_REPORT_A = 2.0
+
+
+def _report_terminal_extensions(leaf_dir: Path) -> None:
+    """Print, ALWAYS when there are OK rows, how many predate the extension columns, and
+    per enabled cap how many OK rows have that cap closer than CLASH_REPORT_A.
+
+    Same leaf-wide scan (and the same denominator caveat) as _report_stab_errors.
+    """
+    rows = 0
+    legacy = 0
+    capped: dict[str, list[float]] = {"nterm_ext": [], "cterm_ext": []}
+    for tsv_path in _answering_tsvs(leaf_dir):
+        try:
+            frame = pd.read_csv(tsv_path, sep="\t", dtype=str, keep_default_na=False)
+        except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError):
+            continue
+        if frame.empty or "status" not in frame.columns:
+            continue
+        row = frame.iloc[0]
+        if str(row["status"]) != "OK":
+            continue
+        rows += 1
+        if not any(c in frame.columns for c in EXT_ECHO):
+            legacy += 1
+            continue
+        for echo in EXT_ECHO:
+            if str(row.get(echo, "")).strip() not in ("", LEGACY_EXT):
+                try:
+                    capped[echo].append(float(row.get(f"{echo}_min_dist", "")))
+                except ValueError:
+                    pass  # an OK row without the distance is a breach in one()
+    if not rows:
+        return
+    print(
+        f"propka: {legacy} of {rows} OK rows predate the terminal-extension columns; "
+        f"recorded as nterm_ext/cterm_ext = none"
+    )
+    for echo, distances in capped.items():
+        if distances:
+            below = sum(1 for d in distances if d < CLASH_REPORT_A)
+            print(
+                f"propka: {echo}: {below} of {len(distances)} OK rows below "
+                f"{CLASH_REPORT_A:.1f} A (min {min(distances):.2f})"
+            )
+
+
+TASKS_DIRNAME = "propka_tasks"
+
+
+def _submitted(sub: Path) -> set[str]:
+    """The design names a submission's task files list (first field of each line)."""
+    tasks_dir = sub / TASKS_DIRNAME
+    if not tasks_dir.is_dir():
+        if any(sub.glob("*.tsv")):
+            raise RuntimeError(
+                f"submission {sub} holds per-design TSVs but no {TASKS_DIRNAME}/: the "
+                f"designs it ran are unknown, so a killed one would collect an older "
+                f"submission's result. Restore {TASKS_DIRNAME}/ or move the submission aside."
+            )
+        return set()
+    names: set[str] = set()
+    for task_file in tasks_dir.glob("task_*.tsv"):
+        for line in task_file.read_text().splitlines():
+            if line.strip():
+                names.add(line.split("\t", 1)[0])
+    return names
+
+
 def collect_propka(ctx: CollectCtx) -> CollectEach:
     """Per-design collector; variants on one table are told apart by ``--dir-label``."""
-    _report_stab_errors(ctx.out_dir)
+    # The driver calls this once per submission, newest first: report once, for the leaf.
+    if ctx.out_dir == submission_dirs(ctx.leaf_dir)[0]:
+        _report_stab_errors(ctx.leaf_dir)
+        _report_terminal_extensions(ctx.leaf_dir)
+
+    oldest = ctx.out_dir == submission_dirs(ctx.leaf_dir)[-1]
+    flat = ctx.out_dir == ctx.leaf_dir
+    submitted = set() if flat else _submitted(ctx.out_dir)
+    # The driver stops reading flat TSVs once .submissions exists; they predate every submission.
+    legacy = ctx.leaf_dir if oldest and not flat else None
+
+    def _tsv(name: str) -> Path | None:
+        for base in (ctx.out_dir, None if name in submitted else legacy):
+            if base is not None and (path := base / f"{name}.tsv").is_file():
+                return path
+        return None
 
     def one(d: DesignCtx) -> Iterable[Collected]:
-        tsv_path = ctx.out_dir / f"{d.name}.tsv"
-        if not tsv_path.is_file():
-            yield Collected(status="missing", path="", data=_empty())
+        tsv_path = _tsv(d.name)
+        if tsv_path is None:
+            # Silence hands the design to an older submission; a listed one answers here.
+            if oldest or d.name in submitted:
+                yield Collected(status="missing", path="", data=_empty())
             return
 
         result_df = pd.read_csv(tsv_path, sep="\t", dtype=str, keep_default_na=False)
@@ -289,6 +449,8 @@ def collect_propka(ctx: CollectCtx) -> CollectEach:
 
         row = result_df.iloc[0]
         status = str(row["status"])
+        # Neither echo column: a TSV written before the caps existed, i.e. uncapped.
+        legacy = status == "OK" and not any(c in result_df.columns for c in EXT_ECHO)
 
         # The pH column names come from this row's own echo. A row with no readable
         # echo (the worker-crash fallback TSV) can only be an error row, which is
@@ -336,6 +498,10 @@ def collect_propka(ctx: CollectCtx) -> CollectEach:
                     )
                     return
 
+        if legacy:
+            for echo in EXT_ECHO:
+                data[echo] = LEGACY_EXT
+
         if status != "OK":
             # Every science column stays NA: a 0 here would read as a measurement.
             for col in science:
@@ -360,6 +526,29 @@ def collect_propka(ctx: CollectCtx) -> CollectEach:
         if missing:
             # A hole in an OK row is a contract breach, not a value.
             yield breach(f"OK row missing {','.join(missing)}")
+            return
+        # The cap columns follow the row's own echo: required when that cap was on, NA
+        # when it was off -- like the *_all block, which follows n_binder_his_no_pka.
+        cap_breach = []
+        for echo in EXT_ECHO:
+            if data.get(echo) not in EXT_ALLOWED[echo]:
+                cap_breach.append(
+                    f"{echo} {data.get(echo)!r} is not one of "
+                    f"{','.join(sorted(EXT_ALLOWED[echo]))}"
+                )
+                continue
+            on = data.get(echo) != LEGACY_EXT
+            for col in (f"{echo}_min_dist", f"{echo}_n_contacts"):
+                if on and data.get(col) is None:
+                    cap_breach.append(f"{col} NA with {echo}={data.get(echo)}")
+                elif not on and data.get(col) is not None:
+                    cap_breach.append(f"{col} filled with {echo}=none")
+        if not legacy:
+            for col in ("n_term_groups_complex", "n_term_groups_free"):
+                if data.get(col) is None and not (free_only and _needs_complex(col)):
+                    cap_breach.append(f"{col} NA")
+        if cap_breach:
+            yield breach(f"OK row: {'; '.join(cap_breach)}")
             return
         for name in ("centres_his_ok", "centres_pka_ok"):
             if data[name] != data["centres_n"]:

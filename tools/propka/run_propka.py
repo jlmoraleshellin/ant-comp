@@ -13,6 +13,17 @@ same coordinates, no relaxation (``free_state_model`` says so in every row). A f
 no chain outside the binder chains is an error row, unless ``--free-only`` asks for the
 free state alone.
 
+TERMINAL PLACEHOLDERS, OFF BY DEFAULT: ``--n-term-extension ALA`` / ``--c-term-extension
+GLY`` add ONE idealised, unrelaxed residue before / after each binder chain in the
+temporary files PROPKA reads (the real construct has a start Met and a C-terminal tag,
+so a model's free termini are an artefact for any centre near one). The N cap RELOCATES
+the N+ one residue upstream, where the start Met carries it; the C cap REMOVES the C-
+(no OXT on the cap, the anchor's OXT deleted) and does not model the tag. The designed
+residues keep their own numbers and the binder length counts only them. Both default to
+``none``: the two PROPKA inputs are then byte for byte the earlier ones and every
+pre-existing column keeps its value, but the leaf gains eight columns (the extension
+echo and clash columns, and the all-chain terminal-group counts).
+
 CENTRES are named by exactly one of ``--resnums`` (a spec, ``{expr}`` islands allowed, so
 table columns work as ``'{col1},{col2}'``) or ``--auto-centres`` (every histidine of the
 binder chains). Each must be a histidine, uniquely numbered in its chain.
@@ -33,7 +44,6 @@ design that resolves nothing is SUBMITTED ANYWAY and lands as ``error: could not
 workspace's most expensive quiet failure.
 """
 
-import shutil
 from argparse import ArgumentParser
 from pathlib import Path
 from typing import cast
@@ -55,15 +65,21 @@ NO_DEFAULT_COLUMN = "not applicable"
 # breaks tool DISCOVERY for every sapia command.
 from .propka_worker import (  # noqa: E402
     AUTO_CENTRES,
+    C_TERM_EXTENSIONS,
+    C_TERM_RESNAME,
     DEFAULT_PH_VALUES as _DEFAULT_PH_TUPLE,
     DEFAULT_REFERENCE_PH as _DEFAULT_REFERENCE_PH,
     DEFAULT_RELEASE_FACTORS as _DEFAULT_FACTOR_TUPLE,
+    EXT_NONE,
     MAX_CENTRE_COLUMNS,
     MAX_PH_VALUES,
     MAX_RELEASE_FACTORS,
+    N_TERM_EXTENSIONS,
+    N_TERM_RESNAME,
     UNRESOLVED_EXPECT,
     num_token,
     parse_centres,
+    parse_extension,
     parse_ph_values,
     parse_reference_ph,
     parse_release_factors,
@@ -85,6 +101,8 @@ class PropkaArgs(CommonArgs):
     ph_values: str
     reference_ph: str
     release_factors: str
+    n_term_extension: str
+    c_term_extension: str
 
 
 def _clean(value: object) -> str | None:
@@ -107,10 +125,10 @@ def _resolve(ctx: ManifestCtx[PropkaArgs], name: str, column: str) -> str | None
     back to an ancestor (that would describe another design). Only an ABSENT column
     walks the lineage, nearest ancestor first.
     """
-    if column in ctx.df.columns:
-        if name not in ctx.df.index:
+    if column in ctx.source_df.columns:
+        if name not in ctx.source_df.index:
             return None
-        return _clean(ctx.df.at[name, column])
+        return _clean(ctx.source_df.at[name, column])
     return _clean(ctx.lookup(name, column))
 
 
@@ -212,9 +230,44 @@ def add_run_propka_args(parser: ArgumentParser) -> None:
         f"duplicates. Each adds FOUR columns (two release, two dips flags).",
     )
     parser.add_argument(
+        "--n-term-extension",
+        type=str,
+        default=EXT_NONE,
+        choices=list(N_TERM_EXTENSIONS),
+        help=f"CAP THE BINDER'S N-TERMINUS. Default '{EXT_NONE}' (the model's own free "
+        f"N-terminus, which is what every leaf before this flag existed scored). With "
+        f"'{N_TERM_RESNAME}', ONE idealised {N_TERM_RESNAME} residue (a complete "
+        f"alanine; the construct's own start Met would be an incomplete residue propka "
+        f"warns about, see the skill) is added in front of the FIRST residue of EVERY "
+        f"--binder-chains "
+        f"chain, numbered first - 1, so PROPKA builds its charged N+ group on the "
+        f"placeholder and not on designed residue 1: it RELOCATES the charge the "
+        f"construct's start Met really carries one residue upstream. That is what makes a DESIGNED HIS "
+        f"AT RESIDUE 1 scorable at all: an N+ three bonds from HIS-CG is covalently "
+        f"coupled in propka's model, which withholds the histidine's pKa and errors the "
+        f"design. The placeholder is IDEALISED AND UNRELAXED (ideal bond lengths and "
+        f"angles, omega 180, phi/psi from a deterministic clash-avoiding grid search), "
+        f"NOT a folded residue: read nterm_ext_min_dist before the pKa values, and "
+        f"never compare a row scored with it against one scored without.",
+    )
+    parser.add_argument(
+        "--c-term-extension",
+        type=str,
+        default=EXT_NONE,
+        choices=list(C_TERM_EXTENSIONS),
+        help=f"CAP THE BINDER'S C-TERMINUS. Default '{EXT_NONE}'. With "
+        f"'{C_TERM_RESNAME}', ONE idealised {C_TERM_RESNAME} residue (N, CA, C, O; NO "
+        f"OXT) is added after the LAST residue of every binder chain, numbered last + 1, "
+        f"and the anchor residue's own OXT is REMOVED from the temporary copy (propka "
+        f"reads the C- group off any OXT atom). The binder chain then carries NO C- "
+        f"group at all: the cap REMOVES the carboxylate and does NOT model the tag "
+        f"(whose own carboxylate is far away). Same idealised, unrelaxed placeholder as "
+        f"--n-term-extension; read cterm_ext_min_dist.",
+    )
+    parser.add_argument(
         "--keep-propka-input",
         action="store_true",
-        help="Keep the temporary PDB files PROPKA read, as <out_dir>/<name>_propka/"
+        help="Keep the temporary PDB files PROPKA read, as <submission dir>/<name>_propka/"
         "complex.pdb and free.pdb (what `propka3 <file>` must reproduce by hand; "
         "hydrogens already stripped). Off by default. THE INPUT FILE IS NEVER MODIFIED.",
     )
@@ -254,12 +307,20 @@ def build_propka_manifest(ctx: ManifestCtx[PropkaArgs]) -> list[tuple[str, ...]]
     ph_values_token = ",".join(num_token(v, True) for v in ph_values)
     factors_token = ",".join(num_token(v, False) for v in factors)
     reference_token = num_token(reference_ph, True)
+    # Refused here too, so a typo costs nothing: argparse's choices already cover the
+    # CLI, but the worker is the one definition of what a placeholder may be.
+    n_term_ext = parse_extension(
+        ctx.args.n_term_extension, N_TERM_EXTENSIONS, "--n-term-extension"
+    )
+    c_term_ext = parse_extension(
+        ctx.args.c_term_extension, C_TERM_EXTENSIONS, "--c-term-extension"
+    )
 
     expect_col = (ctx.args.expect_binder_len_col or "").strip()
 
     column = ctx.args.input_column
     if column == NO_DEFAULT_COLUMN:
-        available = ", ".join(str(c) for c in ctx.df.columns if str(c).endswith("_path"))
+        available = ", ".join(str(c) for c in ctx.source_df.columns if str(c).endswith("_path"))
         raise ValueError(
             f"propka has no default input column: pass -i/--input-column with the "
             f"structure column holding the COMPLEX (binder + target) whose pKa you "
@@ -269,8 +330,8 @@ def build_propka_manifest(ctx: ManifestCtx[PropkaArgs]) -> list[tuple[str, ...]]
         )
 
     # Not ctx.ready: it drops blank-input rows, which must become error rows.
-    ready = ctx.df
-    status_col = status_column(ctx.out_dir.name)
+    ready = ctx.source_df
+    status_col = status_column(ctx.leaf)
     if not ctx.args.force and status_col in ready.columns:
         ready = ready[ready[status_col] != "OK"]
 
@@ -329,7 +390,7 @@ def build_propka_manifest(ctx: ManifestCtx[PropkaArgs]) -> list[tuple[str, ...]]
         print(
             f"propka: {n_no_structure}/{len(members)} design(s) could not resolve "
             f"{column}. Their tasks write 'error: could not resolve ...', but a row "
-            f"whose OWN {column} cell is blank is skipped by collect (filter_ready) and "
+            f"whose OWN {column} cell is blank is skipped by collect (clean_ready) and "
             f"keeps an EMPTY propka_status -- compare non-empty statuses with the row "
             f"count."
         )
@@ -352,15 +413,7 @@ def build_propka_manifest(ctx: ManifestCtx[PropkaArgs]) -> list[tuple[str, ...]]
             f"'{ctx.args.table}' and its ancestors). Check the centre flags."
         )
 
-    # Only NOW delete the stale per-design results, after every guard that can refuse
-    # this submit; a task killed after this point collects as 'missing', never as the
-    # previous run's OK. The kept PROPKA inputs go too: a stale pair would be reproduced
-    # against the NEW row's numbers.
-    for name, _src, _cell, _expect in members:
-        (ctx.out_dir / f"{name}.tsv").unlink(missing_ok=True)
-        shutil.rmtree(ctx.out_dir / f"{name}_propka", ignore_errors=True)
-
-    tasks_dir = ctx.out_dir / "propka_tasks"
+    tasks_dir = ctx.submission_dir / "propka_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     per_task = ctx.args.designs_per_task
     manifest_rows: list[tuple[str, ...]] = []
@@ -382,6 +435,8 @@ def build_propka_manifest(ctx: ManifestCtx[PropkaArgs]) -> list[tuple[str, ...]]
                 factors_token,
                 reference_token,
                 "1" if ctx.args.free_only else "0",
+                n_term_ext,
+                c_term_ext,
             )
         )
     return manifest_rows
