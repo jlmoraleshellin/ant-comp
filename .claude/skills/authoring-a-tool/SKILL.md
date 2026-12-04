@@ -21,7 +21,7 @@ Read the real code first, it is the source of truth: `core/tool.py`, `base_run.p
 | `modal_image.py` | `image()`, optional `RESOURCES` / `volumes()`, for `--executor modal` | only to run on Modal |
 | `<name>_worker.py` | A Python step before the program (parsing, format conversion, a subprocess chain) | only when needed |
 
-Do not add a worker for a simple shell step: put a straightforward command directly in the `.sh`. Discovery loads every `tools/*/spec.py`; built-ins come first, then each dir on `$PROSAPIA_TOOLS_DIR`, later dirs shadowing earlier ones by `Tool.name`. To start from a built-in use `sapia fork-tool`; to change a field or two use `with_overrides` (see `editing-a-tool`). **To change a bundled tool in this workspace, fork it under `tools/` and keep its `name`**: the columns keep their names and downstream steps are unaffected.
+Do not add a worker for a simple shell step: put a straightforward command directly in the `.sh`. Discovery loads every `tools/*/spec.py`; built-ins come first, then each dir in `[core] tools_dir` from `prosapia.toml`, later dirs shadowing earlier ones by `Tool.name`. To start from a built-in use `sapia fork-tool`; to change a field or two use `with_overrides` (see `editing-a-tool`). **To change a bundled tool in this workspace, fork it under `tools/` and keep its `name`**: the columns keep their names and downstream steps are unaffected.
 
 ## Pick the `action`
 
@@ -77,7 +77,7 @@ A flag is one string for the whole run but designs differ; `{expr}` islands clos
 
 ## The `.sh` task script
 
-Source the prelude, which loads `.env` and exports `MANIFEST` (`$1`), `OUT_DIR` (`$2`), `SAPIA_SCHEDULER` (`slurm` | `modal`), `SAPIA_TASK_ID` (1-based) and `SAPIA_LINE` (this task's tab-separated manifest line), then call `sapia_activate SAPIA_ACTIVATE_<NAME>` (a no-op under Modal). Use `SAPIA_TASK_ID`, never `SLURM_ARRAY_TASK_ID`; address sibling files as `"${SAPIA_TOOL_DIR:?}/<name>_worker.py"`; address interpreters through an overridable variable (`PY=${PIPELINE_PYTHON:-python}`), never bare `python`.
+Source the prelude, which exports `MANIFEST` (`$1`), `OUT_DIR` (`$2`), `SAPIA_SCHEDULER` (`slurm` | `modal`), `SAPIA_TASK_ID` (1-based) and `SAPIA_LINE` (this task's tab-separated manifest line), then activate (a no-op under Modal, where the image already provides the environment). **Two activation calls, pick one:** `sapia_activate_workspace` for a pure-Python tool that needs only the env `sapia` was submitted from — no config, and prefer it, it is what keeps a tool runnable everywhere — or bare `sapia_activate` for a tool needing cluster-installed software, which sources the script its `[activation]` entry in `prosapia.toml` names. Neither takes an argument. Use `SAPIA_TASK_ID`, never `SLURM_ARRAY_TASK_ID`; address sibling files as `"${SAPIA_TOOL_DIR:?}/<name>_worker.py"`; address interpreters through an overridable variable (`PY=${PIPELINE_PYTHON:-python}`), never bare `python`.
 
 ```bash
 #!/bin/bash
@@ -87,7 +87,7 @@ Source the prelude, which loads `.env` and exports `MANIFEST` (`$1`), `OUT_DIR` 
 #SBATCH --job-name=make_symmdef
 set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
-sapia_activate SAPIA_ACTIVATE_SYMMDEF
+sapia_activate          # or sapia_activate_workspace, for a pure-Python tool
 NAME=$(echo "$SAPIA_LINE" | cut -f1)
 SRC=$(echo "$SAPIA_LINE" | cut -f2)
 # run the program on $SRC, write a per-design result the collector can read

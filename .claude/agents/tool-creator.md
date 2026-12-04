@@ -63,5 +63,5 @@ Answer in order and **report each answer**:
 - the filter expression the caller can now write;
 - the skill path and its one-line `description`;
 - **what you could not check without real data**, by name: chain conventions of real outputs, a column's meaning on real inputs. State plainly that **the tool needs `tool-reviewer` on the code and then a worker verification on real data under a `verification` label (the `verifying-a-tool` skill) before use**; never call it ready;
-- **`Deviations:`** `none`, or every place you built something other than what was asked: a narrower scope, a dropped column, an added dependency, an executor you could not wire up (e.g. no `SAPIA_ACTIVATE_<NAME>` for vib);
+- **`Deviations:`** `none`, or every place you built something other than what was asked: a narrower scope, a dropped column, an added dependency, an executor you could not wire up (e.g. a tool needing cluster software with no `[activation]` entry for vib);
 - anything you could not determine, stated as unknown rather than guessed.

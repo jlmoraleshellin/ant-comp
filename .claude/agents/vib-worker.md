@@ -49,17 +49,17 @@ A brief that says "standard protocol" means all of this and adds only what diffe
 bash scripts/vib.sh exec '<command>'                       # login node: polls and logs only
 bash scripts/vib.sh exec --on-node '<command>'             # srun: 2 cpus, 8G, 30 min
 bash scripts/vib.sh exec --on-node --cpus 4 --mem 16G --walltime 1:00:00 '<command>'
-bash scripts/vib.sh sync [--dry-run]                       # push tools/ activation/ utils/ .env
+bash scripts/vib.sh sync [--dry-run]                       # push tools/ activation/ utils/ .env prosapia.toml
 bash scripts/vib.sh status                                 # marker, venv, prosapia commit vs pin, uv
 ```
 
 - **`--on-node` for `sapia run`, `sapia collect` and anything that reads a table or structure.** It starts in the workspace with the venv active and drops the allocation's `SLURM_*` variables, so a submit inside requests the resources you give it. Above 8 cpus write the `srun` yourself (`-A` and `bash -lc` required).
 - **Short `--on-node` calls (`new_run`, `--help`, a submit, a collect) take `--timeout 240`**; the default is 1800 s and a hung call holds an `srun` that long. After any hang check `squeue -u $USER -o "%i %P %T %R %j %M"` for an orphaned `sapia_node` job.
-- **Single-quote commands**: `$SAPIA_VIB_WORKSPACE` and `$SAPIA_VIB_ACCOUNT` then expand on vib from the synced `.env`. If the account is empty, stop and ask; never guess one. ssh runs under `timeout` (raise it, never drop it). Full contract: `docs/vib.md`.
-- **The cwd must be the workspace, always.** A task starts in the submit directory and its prelude sources `.env` relative to it (the source of every `SAPIA_ACTIVATE_*`), and `PROSAPIA_TOOLS_DIR` defaults to the literal `tools`. From anywhere else every task dies with `set SAPIA_ACTIVATE_<TOOL> in your .env`, or custom tools do not exist. The venv sits inside the workspace so submit time and task time read the same `.env`; do not move it.
+- **Single-quote commands**: `$SAPIA_VIB_WORKSPACE` and `$SAPIA_VIB_ACCOUNT` then expand on vib from the synced `.env` (those three values are all `.env` still holds; prosapia's own settings are in `prosapia.toml`). If the account is empty, stop and ask; never guess one. ssh runs under `timeout` (raise it, never drop it). Full contract: `docs/vib.md`.
+- **The cwd must be the workspace, always.** `sapia` reads `./prosapia.toml`, which carries `[activation]` and `tools_dir`; the task prelude no longer reads any config of its own, it just uses the `SAPIA_ACTIVATE` and `SAPIA_PYTHON` the submit exported. From anywhere else every task dies with `sapia: set [activation] <tool> in your prosapia config`, or custom tools do not exist. The venv sits inside the workspace so the submit always finds that file; do not move either.
 - **Run_dirs are absolute**: `sapia new_run --base "$SAPIA_VIB_WORKSPACE/outputs" --label <label>`; pass exactly the printed path to every later `run` and `collect`. Never `cd` into a run_dir.
 
-**Sync and the venv.** The sync is an allowlist (`tools/`, `activation/`, `utils/`, `.env`), `--delete` acts only inside those, and it refuses without the remote `.sapia-workspace` marker (report and stop: `init --adopt` is the user's call). A local tool edit is live on the next run with no commit. Say in your report that you synced, or why you skipped it. **The venv goes stale silently**: rsync never touches it, so a bumped prosapia pin leaves the cluster on the old library. Run `bash scripts/vib.sh status` at session start and after any `uv.lock` change; on `pin: MISMATCH` tell the user to re-run `bootstrap` (with `--commit <pushed sha>` if `uv.lock` points at an editable checkout). The venv has no `pip`; `status` reads what is installed.
+**Sync and the venv.** The sync is an allowlist (`tools/`, `activation/`, `utils/`, `.env`, `prosapia.toml`), `--delete` acts only inside those, and it refuses without the remote `.sapia-workspace` marker (report and stop: `init --adopt` is the user's call). A local tool edit is live on the next run with no commit. Say in your report that you synced, or why you skipped it. **The venv goes stale silently**: rsync never touches it, so a bumped prosapia pin leaves the cluster on the old library. Run `bash scripts/vib.sh status` at session start and after any `uv.lock` change; on `pin: MISMATCH` tell the user to re-run `bootstrap` (with `--commit <pushed sha>` if `uv.lock` points at an editable checkout). The venv has no `pip`; `status` reads what is installed.
 
 ## 1. Submit
 
@@ -79,7 +79,7 @@ Pass `--executor slurm` as a cheap guard. Flags: **`-g/--gpus-per-task N`** (bec
 
 **Capture what the submit prints** (`Submitting N designs`, `Output:`, `Logs:`, `Submitted batch job <id>`). **The job id is what you poll**, one per array (`--partitions` or more than 1000 tasks give several): record them all.
 
-**Registered is not runnable.** A tool needs its code in the synced `tools/` and a `SAPIA_ACTIVATE_<NAME>` entry in `.env`; without the entry it appears in `sapia run --help` and every task dies at activation. Before composing a step check both (`sapia run --help`, `grep '^SAPIA_ACTIVATE_<NAME>' .env`) and report what you checked. If the entry is missing, or the tool needs software not on the cluster, report and stop.
+**Registered is not runnable.** A tool needs its code in the synced `tools/`, and — if its `.sh` calls bare `sapia_activate` — an entry under `[activation]` in `prosapia.toml` keyed by the TOOL NAME; without it the tool appears in `sapia run --help` and every task dies with `sapia: set [activation] <tool> in your prosapia config`. A tool whose `.sh` calls `sapia_activate_workspace` instead needs no entry at all: it runs in the env `sapia` was submitted from, which is the workspace venv. Before composing a step check which of the two it is (`grep sapia_activate tools/<name>/<name>.sh`) and, if it needs one, that the entry exists (`grep '^<name>' prosapia.toml`); report what you checked. If the entry is missing, or the tool needs software not on the cluster, report and stop.
 
 ## 2. Wait
 
@@ -97,7 +97,7 @@ Poll every 60 to 120 s, longer while `PENDING`; each call is a fresh ssh connect
 bash scripts/vib.sh exec --on-node 'sapia collect <tool> $SAPIA_VIB_WORKSPACE/outputs/<run> -t <table>'
 ```
 
-`-t` is required and is the table from the `Output:` line; match any `-l/--dir-label` of the run. Give a large table more cpus. Back up first (protocol 2).
+`-t` is required and is the table from the `Output:` line; match any `-l/--dir-label` of the run (update tools only — a create tool has none, and its `--table-label` is already part of that table name). Give a large table more cpus. Back up first (protocol 2).
 
 ## 4. Verify shape
 

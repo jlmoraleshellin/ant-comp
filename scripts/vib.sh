@@ -3,7 +3,8 @@
 #
 #   bash scripts/vib.sh help
 #
-# Every call: reads the three personal values from .env (host, workspace, account),
+# Every call: reads the three personal values from .env (host, workspace, account) — the only
+# three left in it, everything prosapia reads now lives in prosapia.toml —
 # validates them, wraps ssh in `timeout`, starts in the workspace with the venv active,
 # and refuses commands that would leave it. Nothing else should call ssh/rsync for vib.
 #
@@ -21,7 +22,9 @@ RSYNC_SSH="ssh -x -o BatchMode=yes -o ConnectTimeout=20"
 MARKER=".sapia-workspace"
 # What the cluster runs, and nothing else. `outputs/` and `.venv/` are not listed, so the
 # --delete below can never reach them. `--delete` only acts inside the listed directories.
-SYNC_PATHS=(tools activation utils .env)
+# prosapia.toml is prosapia's own config and MUST be here: `sapia` reads ./prosapia.toml from
+# the workspace, and without it every task loses its [activation] entry and its volume renames.
+SYNC_PATHS=(tools activation utils .env prosapia.toml)
 
 die() { echo "vib: $*" >&2; exit 2; }
 
@@ -141,7 +144,7 @@ if re.search(r"(?<![\w./$-])(?:find|ls|du|chmod|chown|chgrp|tree|stat|tar|cat|cp
     bad.append("the filesystem root '/' as an argument")
 
 # absolute paths must be inside the workspace. A path reached THROUGH a variable
-# ($SAPIA_VIB_WORKSPACE/..., $SAPIA_VIB_SHARED_ACTIVATION/...) is not seen here by design.
+# ($SAPIA_VIB_WORKSPACE/... and the like) is not seen here by design.
 ALLOW = {"/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr"}
 PATH_RE = re.compile(r"(?<![\w.:/~$}\])*?\[{-])(/[\w.@%+=,*?-]+(?:/[\w.@%+=,*?-]*)*)")
 for m in PATH_RE.finditer(cmd):

@@ -14,7 +14,8 @@ Claude drives the campaign and the backend does the compute. The main session is
 | `.claude/skills/` | one skill per tool (premise, flags, columns, traps) plus the workflow skills: `prosapia`, `running-a-step`, `verifying-a-tool`, `binder-campaign`, `ph-switch`, `authoring-a-tool`, `editing-a-tool` |
 | `tools/` | project-local tools and forks of bundled ones; they shadow the bundled tool of the same name |
 | `docs/vib.md` | how the cluster is reached (`scripts/vib.sh`), partitions, workarounds |
-| `.env` | backend configuration and one `SAPIA_ACTIVATE_<TOOL>` entry per tool that needs an activation script on the cluster |
+| `prosapia.toml` | prosapia's own configuration: executor, tools dir, SLURM account, Modal volume renames, and one `[activation]` entry per tool that needs software installed on the cluster |
+| `.env` | only the three values `scripts/vib.sh` needs to reach the cluster (host, workspace, account). Nothing prosapia reads lives here any more |
 | `campaigns/` | per campaign: the decision log `<run_dir>.md` and the step ledger `<run_dir>_progress.html`; analysis exports and reports under `campaigns/.analysis/` |
 
 When a campaign is resumed, the thinker starts from the ledger and the decision log, then asks a worker for the registry of the `run_dir`.

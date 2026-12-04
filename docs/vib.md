@@ -27,20 +27,24 @@ vib-worker ---- bash scripts/vib.sh exec ---->   login node: squeue, sacct, sinf
 
 ## What it guarantees, and what it does not
 
-- Every `exec` starts in the workspace. The guard refuses `cd`, `pushd`, `popd`, `chdir`, `..`, `~`, `$HOME`, ssh/scp/rsync from the cluster, absolute paths outside the workspace, and `rm` of anything outside it or of the workspace root itself (anything inside, `outputs/` and `.venv/` included, is allowed). A path reached through `$SAPIA_VIB_WORKSPACE` or `$SAPIA_VIB_SHARED_ACTIVATION` is allowed.
+- Every `exec` starts in the workspace. The guard refuses `cd`, `pushd`, `popd`, `chdir`, `..`, `~`, `$HOME`, ssh/scp/rsync from the cluster, absolute paths outside the workspace, and `rm` of anything outside it or of the workspace root itself (anything inside, `outputs/` and `.venv/` included, is allowed). A path reached through a variable such as `$SAPIA_VIB_WORKSPACE` is allowed.
 - `sync` copies only `tools/ activation/ utils/ .env`, and `--delete` acts only inside those directories. `outputs/`, `.venv/` and everything else in the workspace are unreachable by construction. It also refuses unless the remote directory holds the `.sapia-workspace` marker, so a mistyped path cannot be wiped.
 - It is an accident guard, not a sandbox. Code inside `srun ... bash -lc '...'` is still your user. The hard limit is your Unix permissions on group storage.
 - Every ssh runs under `timeout`. rc 255 or 124 usually means the certificate lapsed: sign in, do not retry in a loop.
 - **Free-space checks on group storage are unreliable.** `df` shows the whole shared filesystem (petabytes free) and `quota -s` prints nothing, but writes still fail with errno 28 `No space left on device` when a group or directory quota is reached. Signature: running tasks exit 1, queued tasks fail at launch with ExitCode `0:53` and no log file, other jobs of the same account fail too, and a 1 KB write test fails in milliseconds in every directory of the run_dir until it clears. Ask the user for the quota and the current usage before a disk-heavy run (AF3 writes about 12.9 MB per design); `du -sk` of your own `outputs/` is allowed and slow.
 
-## `.env`: three readers
+## `prosapia.toml` and `.env`: who reads what
 
-| Section | Read by |
-| --- | --- |
-| 1. host, workspace, account | `scripts/vib.sh`, on your machine |
-| 2-4. shared activation dir, `SAPIA_ACTIVATE_*` | prosapia on vib: at submit time via the workspace venv's `load_dotenv()`, at task time via the prelude's `source .env` in the submit directory |
+Since the pin bump of 2026-12-04 these are two files with two owners, and nothing reads both.
 
-Both prosapia reads must reach the same file, which is why the venv lives **inside** the workspace. Do not move it.
+| File | Read by | Holds |
+| --- | --- | --- |
+| `.env` | `scripts/vib.sh` only, on your machine and in the workspace | host, workspace, account — the three values needed to reach the cluster |
+| `prosapia.toml` | `sapia` itself, from its cwd | executor, `tools_dir`, `[slurm] account`, Modal volume renames, `[activation]` per tool |
+
+The task prelude no longer sources `.env` at all: the submitting `sapia` reads `prosapia.toml` and exports `SAPIA_ACTIVATE` (and `SAPIA_PYTHON`) into each task's environment. **`sapia` must therefore run with the workspace as its cwd**, which is also why the venv lives inside the workspace. Do not move either.
+
+`prosapia.toml` is in the rsync allowlist. A workspace that does not have it loses every `[activation]` entry and every volume rename, and pure-Python tools still run (they only need the submit env) while every tool needing cluster software dies with `sapia: set [activation] <tool> in your prosapia config`.
 
 ## The venv, `uv`, and the pin
 
@@ -52,7 +56,9 @@ Both prosapia reads must reach the same file, which is why the venv lives **insi
 
 ## The shared activation scripts
 
-`SAPIA_VIB_SHARED_ACTIVATION` points at the lab's scripts for the built-in tools. The software they activate (rfd3, ProteinMPNN, Boltz, AF3...) is installed on the cluster and is not in this repo, so syncing the repo does not replace them. What the workspace venv replaced is the shared **python env** that `sapia` itself used to run from. Their contents live on the cluster and are not versioned here.
+The lab's shared scripts live at `/data/groups/csb/anastassia.vorobieva/softwares/prosapia-activation`, and `[activation]` in `prosapia.toml` names them by absolute path, one entry per tool that needs one. The software they activate (rfd3, ProteinMPNN, Boltz, AF3...) is installed on the cluster and is not in this repo, so syncing the repo does not replace them. What the workspace venv replaced is the shared **python env** that `sapia` itself used to run from. Their contents live on the cluster and are not versioned here.
+
+**Most tools need no entry.** The 21 pure-Python tools call `sapia_activate_workspace`, which runs them in the env `sapia` was submitted from — the workspace venv. Only the 12 tools wrapping cluster-installed software appear under `[activation]`.
 
 ## Cluster workarounds
 

@@ -41,7 +41,7 @@ A brief that says "standard protocol" means all of this and adds only what diffe
 sapia modal-shell --cmd '<any shell command>'
 ```
 
-It runs with cwd `/runs` and takes quotes fine (`--cmd` is base64-wrapped). Run it from the project directory (with `.env`). **It always exits 0**: never test `$?`; judge by output and files. **Never run `sapia` outside the workstation**: run_dirs live only on the Volume.
+It runs with cwd `/runs` and takes quotes fine (`--cmd` is base64-wrapped). Run it from the project directory (the one holding `prosapia.toml`). **It always exits 0**: never test `$?`; judge by output and files. **Never run `sapia` outside the workstation**: run_dirs live only on the Volume.
 
 Use **relative** run_dir paths exactly as `sapia new_run` printed them. **Never `cd` into a run_dir**: stored paths become relative to the cwd and break every later task. `modal` CLI commands (`app list`, `app logs`, `volume ls`) run **locally**; set `NO_COLOR=1` before parsing them. An edit to a deployed Modal app is not live until `modal deploy`; `modal app history <app>` shows what shipped.
 
@@ -54,10 +54,10 @@ sapia modal-shell --cmd 'sapia run <tool> <run_dir> [-t <table>] [flags]'
 **Give this call a 15+ minute timeout**: submission is detached and returns in seconds, but a tool's first run builds its image inside the call (move a submit still running after ~20 minutes to the background, do not kill it). A failed queue is silent: nothing was queued if `<script>_logs/<script>_modal.json` is missing, `Submitting N designs` is absent, or you see `No designs to submit.` or a traceback. Capture the `Output:` line (`<run_dir>/<table>/<leaf>`) and the `Logs:` line; for a `create` tool the output table is derived at submit time, so never guess it.
 
 - **CPU-only tools need `-g 0`**: `--gpus-per-task` defaults to 1, and a GPU request without a GPU type fails.
-- **A `-f` filter module must live on the Volume** (the workstation carries only prosapia, the tools dirs and `.env`): write it into the run_dir through `--cmd` (heredoc). `modal volume put` can hang silently instead of raising a certificate error: for a file use gzip + base64 through `--cmd` under a timeout, decode on the Volume, compare md5 there. Never weaken TLS.
+- **A `-f` filter module must live on the Volume** (the workstation carries only prosapia, the tools dirs and `prosapia.toml`): write it into the run_dir through `--cmd` (heredoc). `modal volume put` can hang silently instead of raising a certificate error: for a file use gzip + base64 through `--cmd` under a timeout, decode on the Volume, compare md5 there. Never weaken TLS.
 - **`modal volume get` into a destination that does not exist** makes every file overwrite one name: use an existing directory, one file at a time, then `md5sum -c` against a manifest.
 - **`sapia new_run` does not create `_registry.tsv`**; it appears with the first registered root table.
-- **Never reuse a `-l/--dir-label` for a different input or filter**, even if you expect nothing to queue: the run still rewrites that leaf's `.meta.json`, unrecoverably (collecting under it has the same risk). List the labels under the table (`ls <run_dir>/<table>/ | grep <tool>`) and use the one the brief names.
+- **Never reuse a `-l/--dir-label` for a different input or filter**, even if you expect nothing to queue: the run still rewrites that leaf's `.meta.json`, unrecoverably (collecting under it has the same risk). List the labels under the table (`ls <run_dir>/<table>/ | grep <tool>`) and use the one the brief names. **`-l` exists on `update` tools only.** A create tool has one leaf, named after itself; its variants are separate TABLES (`--table-label`), so the same hazard there is reusing a table — check `ls <run_dir>/` against the brief.
 
 ## 2. Wait
 
@@ -77,7 +77,7 @@ sapia modal-shell --cmd 'L=<logs_dir>; cat "$L"/*_modal.json; echo; ls "$L"/*.ex
 sapia modal-shell --cmd 'sapia collect <tool> <run_dir> -t <table>'
 ```
 
-`-t` is required and is the table from the `Output:` line; pass the run's `-l/--dir-label` too. It prints `Collected N row(s) into <table>` (N includes failed rows). Back up first (protocol 2). Re-running is safe: `OK` rows are skipped unless `--force`.
+`-t` is required and is the table from the `Output:` line; pass the run's `-l/--dir-label` too (update tools only; a create tool has none on either phase). It prints `Collected N row(s) into <table>` (N includes failed rows). Back up first (protocol 2). Re-running is safe: `OK` rows are skipped unless `--force`.
 
 ## 4. Verify shape
 

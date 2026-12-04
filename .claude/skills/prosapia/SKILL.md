@@ -39,7 +39,7 @@ run_dir/
 ```
 
 - **Each tool contributes columns to a row**, never files to another tool.
-- **Columns are leaf-prefixed**: the leaf is `<tool>`, or `<tool>_<dir_label>` if you passed `-l`. Every tool writes `<leaf>_status` and usually `<leaf>_path`. **`<leaf>_status == "OK"` is the only proof a design succeeded.**
+- **Columns are leaf-prefixed**: the leaf is `<tool>`, or `<tool>_<dir_label>` on an **update** tool run with `-l`. A **create** tool has no `-l`, so its columns are always bare `<tool>_*`. Every tool writes `<leaf>_status` and usually `<leaf>_path`. **`<leaf>_status == "OK"` is the only proof a design succeeded.**
 - **Row lineage** lives in `parent_name`, `parent_table`, `gen`. A root table's `parent_table` is the sentinel `root`.
 - **Only `sapia new_run` mints a run_dir.** No tool ever does.
 - **`_registry.tsv` is the authority on which tables exist** and how they relate. A remembered lineage tree drifts; read the registry.
@@ -53,7 +53,7 @@ run_dir/
 ```bash
 sapia new_run --label <label>        # prints the run_dir path and nothing else
 sapia run     <tool> <run_dir> [-t <table>] [flags]
-sapia collect <tool> <run_dir> -t <table> [-l <dir_label>]
+sapia collect <tool> <run_dir> -t <table> [-l <dir_label>]   # -l on update tools only
 ```
 
 **There is no verb for reading a table.** Read TSVs with shell or pandas, on your executor — see *Reading tables* below.
@@ -84,8 +84,8 @@ Shared by every tool; each tool adds its own on top.
 | `run_dir` (positional) | — | From `sapia new_run`. Pass it exactly as printed. |
 | `-t`, `--table` | — | Source table, name without `.tsv`. Required for `update`; omit on a `create` to start a root. |
 | `-i`, `--input-column` | the tool's `default_input_column` | Which column feeds the tool. **Check it every time** — see the traps. |
-| `-l`, `--dir-label` | `""` | Same-tool variants in one table. Leaf becomes `<tool>_<label>`. **Must be repeated on `collect`.** |
-| `--table-label` | `""` | `create` only. Names the child `table<gen>_<label>`; labels accumulate down generations. |
+| `-l`, `--dir-label` | `""` | **`update` only** — argparse rejects it on a `create` tool. Same-tool variants in one table; leaf becomes `<tool>_<label>`. **Must be repeated on `collect`.** |
+| `--table-label` | `""` | **`create` only**, and its only label. Names the child `table<gen>_<label>`; labels accumulate down generations. Columns stay bare `<tool>_*`, so two forks are told apart by TABLE, never by column name. |
 | `-f`, `--filter` | none | **Path to a `.py` file** defining `apply_filter(df) -> df`, applied to the source frame before the manifest. Not an inline expression — see the traps. |
 | `-w`, `--where` | none | `COL=VALUE`, repeatable, applied after `-f`: keeps rows whose column equals the value, compared as a string (`-w merge_source=<table>` for a per-fork run on a merged table). A column that is not in the table errors. |
 | `--force` | off | Re-submit designs this tool already finished. |
@@ -107,10 +107,10 @@ The already-`OK` skip only fires for **`update`** tools, whose status column liv
 ## Collect
 
 ```bash
-sapia collect <tool> <run_dir> -t <table> [-l <dir_label>] [--force]
+sapia collect <tool> <run_dir> -t <table> [-l <dir_label>] [--force]   # -l on update tools only
 ```
 
-`-t` is always required and names the table the **run wrote to**: the derived child for a `create`, the same table for an `update`. There is no `-i` — collect reuses the column the run recorded in its `.meta.json` sidecar, so the phases cannot disagree. `-l` must match the run's. It prints `Collected N row(s) into <table>.`; rows already `OK` are skipped unless `--force`.
+`-t` is always required and names the table the **run wrote to**: the derived child for a `create`, the same table for an `update`. There is no `-i` — collect reuses the column the run recorded in its `.meta.json` sidecar, so the phases cannot disagree. On an update tool `-l` must match the run's; a create tool has no `-l` on either phase, and the run's `--table-label` is already baked into the table name you pass to `-t`. It prints `Collected N row(s) into <table>.`; rows already `OK` are skipped unless `--force`.
 
 - `create` stamps lineage on each new row and **fails** if a child has no real parent row.
 - `update` only **warns** if it produces a row that isn't in the table, and marks a ready design with no output on disk as `missing`.
@@ -119,12 +119,16 @@ sapia collect <tool> <run_dir> -t <table> [-l <dir_label>] [--force]
 
 ## Labels
 
+**The two labels do not overlap: each action has exactly one.**
+
 | | `-l` / `--dir-label` | `--table-label` |
 | --- | --- | --- |
 | Scopes | output dir + columns *within* a table | the child *table* name |
-| Phases | run **and** collect (must match) | run only |
-| Tools | any | `create` only |
+| Phases | run **and** collect (must match) | run only (collect reads it off the table name) |
+| Tools | **`update` only** | **`create` only** |
 | Use for | same-tool variants (seeds, params, two different comparisons) on the same designs | forks of the lineage |
+
+Since the 2026-12-04 pin bump a create tool's `-l` is **rejected by argparse**, not ignored. Two create runs you want to keep apart need different `--table-label`s: they land in different tables carrying identically-named columns. There is no way to put two create variants side by side in one table any more — that is the behaviour the bump removed.
 
 Collect has no `--table-label` — the label is part of the table name, so pass that name to `-t` (e.g. `-t table1_lowT`).
 
@@ -163,7 +167,7 @@ Each of these produces a *successful-looking* command that did the wrong thing.
 - **`Submitting N designs` is not a design count** for tools that bin-pack (shards, parameter groups, chunks). Count the staged input files instead — see `running-a-step`.
 - **Default input columns rarely match.** `proteinmpnn`'s is `rfdiffusion_path` (RFdiffusion, *not* rfdiffusion3) — from an rfd3 table you must pass `-i rfdiffusion3_path`. The predictors default to `proteinmpnn_sequence`. **Check the parent table's header before composing the command.**
 - **A `create` rerun from the same parent reuses the same child table name.** `table1` is derived from the parent's `gen`, not from what already exists, and re-registering an identical lineage is a no-op. So a second rfd3 run on `table0` writes into the same `table1` — and a *different* `create` tool on `table0` also derives `table1` and shares it. **Pass `--table-label` whenever you branch**, or you will merge two experiments into one table.
-- **A `--dir-label` mismatch fails at collect** with `Output dir not found` — collect looks under the labelled leaf.
+- **A `--dir-label` mismatch fails at collect** with `Output dir not found` — collect looks under the labelled leaf. On a create tool the equivalent slip is passing `-t` the wrong fork's table, which does not fail: it collects into the other experiment.
 - **`-f` is a module *path*, not an expression.** It is declared `type=Path` and loaded with `importlib.util.spec_from_file_location`; the module must define `apply_filter(df) -> df`, or you get `AttributeError: … does not define an 'apply_filter' function`. Passing a pandas-style string fails at submit with `ImportError: Could not load module from <your expression>`, and it costs a submit.
 - **Never `cd` into a run_dir.** Stored paths are relative to the cwd the run was launched from; a table collected from inside a run_dir points at files no later task can resolve.
 - **`sapia` does not run on your own machine.** Run_dirs live on the executor's storage.
@@ -175,7 +179,7 @@ Each of these produces a *successful-looking* command that did the wrong thing.
 | executor | second condition |
 | --- | --- |
 | Modal | the tool has a `modal_image.py` |
-| SLURM / vib | a `SAPIA_ACTIVATE_<NAME>` entry exists in the workspace `.env` |
+| SLURM / vib | its `.sh` calls `sapia_activate_workspace` (nothing to configure), **or** it calls bare `sapia_activate` and an `[activation]` entry keyed by the tool name exists in the workspace `prosapia.toml` |
 
 Either one missing gives you a tool that registers cleanly and then fails at task start. **Check both before composing a step, and report which you checked.** Your worker agent's definition holds the availability table for its own executor.
 

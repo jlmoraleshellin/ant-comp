@@ -18,3 +18,7 @@ campaigns/
 tools/protonpottsmpnn/vendor/hbplus.tar.gz
 tools/protonpottsmpnn/HBPLUS-main/
 tools/protonpottsmpnn/HBPLUS-main.zip
+
+# prosapia config: site-specific (paths, account, volume names), kept out of git.
+# NOTE: scripts/vib.sh still rsyncs it to the workspace -- plain --exclude patterns, no gitignore filter.
+prosapia.toml
