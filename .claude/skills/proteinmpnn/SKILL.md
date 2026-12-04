@@ -1,7 +1,7 @@
 ---
 name: proteinmpnn
 description: >-
-  ProteinMPNN sequence design on Modal. Load before composing a proteinmpnn run. Traps: from an rfdiffusion3 table pass `-i rfdiffusion3_path` or nothing is submitted; a bare flag in `--set` needs `--set=`; `--fixed-positions` requires a chain list; fixing a whole target chain can substitute for mkcomplex.
+  ProteinMPNN sequence design on Modal. Load before composing a proteinmpnn run. Traps: from an rfdiffusion3 table pass `-i rfdiffusion3_path` or nothing is submitted; a bare flag in `--set` needs `--set=`; `--fixed-positions` requires a chain list; fixing a whole target chain can substitute for mkcomplex. This is the BUNDLED tool: the project fork was removed on 2026-12-04, so `proteinmpnn_designed_*` and `proteinmpnn_seg<k>_*` are no longer written (the same measurement survives as `atomium_designed_*`).
 ---
 
 # proteinmpnn
@@ -107,7 +107,7 @@ backbone and one sequence, checking for a target+binder-length record, before tr
 
 - It keeps the folded target sequence **independent of the design coordinates** — swapping a
   crystallographic construct variant for wild-type, restoring a trimmed region, or
-  `--repeat`-ing an oligomer is a flag change, not a re-run of sequence design.
+  listing an oligomer's chains in mkcomplex `--prepend` is a flag change, not a re-run of sequence design.
 - It preserves the categorical check: `fixed_chains=['A'], designed_chains=['B']` in every
   FASTA header and no target-length record anywhere. Under fixed positions every record is
   target+binder length and "was the target redesigned?" becomes a string diff you must run
@@ -124,3 +124,9 @@ and `_path` (the FASTA).
 
 `proteinmpnn_sequence` is what the structure predictors consume — it is Boltz's default
 input column, so a Boltz run straight after needs no `-i`.
+
+### Which positions were free to change: the fork that wrote these columns is GONE
+
+`proteinmpnn_designed_*` and `proteinmpnn_seg<k>_*` are **not written any more.** They came from a project-local fork in `tools/proteinmpnn/` whose only change was an additive block in `collect_proteinmpnn.py`. **That fork was removed on 2026-12-04**: it was byte-identical to the bundled tool everywhere else, the block had never been run on real output, and the columns had never appeared in a campaign. `sapia run proteinmpnn` is now the bundled tool, so a run writes the bundled column set and nothing else.
+
+The same measurement still exists for the sibling designer: **`tools/atomium/collect_atomium.py` carries the identical implementation** (`DesignedPositions`) and writes `atomium_designed_*` / `atomium_seg<k>_*`. It is equally unverified — see the `atomium` skill. If this measurement is ever wanted for ProteinMPNN again, upstream the block into prosapia's bundled collector rather than re-forking the tool here.
