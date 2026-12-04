@@ -168,8 +168,8 @@ def build_ifacegeom_manifest(ctx: ManifestCtx[IfacegeomArgs]) -> list[tuple[str,
         )
 
     column = ctx.args.input_column
-    if column == NO_DEFAULT_COLUMN or column not in ctx.df.columns:
-        available = ", ".join(str(c) for c in ctx.df.columns if str(c).endswith("_path"))
+    if column == NO_DEFAULT_COLUMN or column not in ctx.source_df.columns:
+        available = ", ".join(str(c) for c in ctx.source_df.columns if str(c).endswith("_path"))
         raise ValueError(
             f"ifacegeom has no default input column: pass -i/--input-column with the "
             f"column holding the binder/target COMPLEX (got {column!r}, which table "
@@ -189,7 +189,7 @@ def build_ifacegeom_manifest(ctx: ManifestCtx[IfacegeomArgs]) -> list[tuple[str,
         members.append((name, str(volume_path(src))))
 
     # One sub-manifest per task, and a top-level row per task pointing at it.
-    tasks_dir = ctx.out_dir / "ifacegeom_tasks"
+    tasks_dir = ctx.submission_dir / "ifacegeom_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     x = ctx.args.designs_per_task
     manifest_rows: list[tuple[str, ...]] = []

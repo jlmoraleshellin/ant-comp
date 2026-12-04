@@ -6,7 +6,7 @@ description: >-
 
 # ifacegeom
 
-**Custom tool** (`tools/ifacegeom/`, not bundled with prosapia). **`action: update`**: annotates the table it reads, in place; `-t` is required. CPU only (the manifest builder forces `gpus_per_task = 0`, no `-g 0`); on vib `SAPIA_ACTIVATE_IFACEGEOM` points at the shared `prosapia_python.sh`. **No default input column**: `-i` is effectively required (see Traps).
+**Custom tool** (`tools/ifacegeom/`, not bundled with prosapia). **`action: update`**: annotates the table it reads, in place; `-t` is required. CPU only (the manifest builder forces `gpus_per_task = 0`, no `-g 0`); on vib the task script calls `sapia_activate_workspace`, so it runs in the submitting venv and needs no `[activation]` entry in `prosapia.toml` and no activation script. **No default input column**: `-i` is effectively required (see Traps).
 
 Measures, for each binder/target **complex**: (1) **which residues form the interface, on both sides** (the binder-side list is the *epitope footprint*; the target-side list carries the histidine count); (2) **where the termini sit relative to that interface**: a signed projection onto the binder-COM → interface-COM axis, plus two distances per terminus.
 
