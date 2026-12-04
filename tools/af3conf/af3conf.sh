@@ -12,7 +12,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required off Modal) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_AF3CONF
+sapia_activate_workspace
 
 PY=${PIPELINE_PYTHON:-python}
 

@@ -103,7 +103,7 @@ sapia collect af3conf <run_dir> -t <table>
 | `--designs-per-task` | `20` | |
 | `-l/--dir-label` | empty | Own output dir and column prefix, for a second alphafold3 leaf or a second cutoff. **A label with any `_`-separated segment equal to or starting with `iptm`, `ipsae` or `ipae` (case-insensitive) is refused at submit** (the collector resets per-chain columns by prefix, so `af3conf_x` would read and blank a sibling `-l x_iptm` leaf's columns) |
 
-No `--contact-cutoff`: the contact-restricted `ipae_*`, `n_if_*` and `pae_binder_self` are boltzconf-only; for contacts use `epitope`. Resources: 2 CPU, 4 GiB, 30 min per task; Modal image is `debian_slim` + `gemmi==0.7.5` + `numpy==2.5.3` (boltzconf's pins). On vib, `SAPIA_ACTIVATE_AF3CONF` points at the shared `prosapia_python.sh`; an unset entry shows as `sapia: set SAPIA_ACTIVATE_AF3CONF in your .env` in `.err`.
+No `--contact-cutoff`: the contact-restricted `ipae_*`, `n_if_*` and `pae_binder_self` are boltzconf-only; for contacts use `epitope`. Resources: 2 CPU, 4 GiB, 30 min per task; Modal image is `debian_slim` + `gemmi==0.7.5` + `numpy==2.5.3` (boltzconf's pins). On vib the task script calls `sapia_activate_workspace`, so it runs in the env `sapia` was submitted from (the workspace venv on vib, the image on Modal), so it needs **no `[activation]` entry in `prosapia.toml` and no activation script at all**.
 
 ## Gotchas, with their signatures
 
