@@ -41,7 +41,7 @@ Default Modal resources: **A10**, 24 CPU, 64 GiB, 8 h timeout.
 
 ## The weight cache
 
-Weights and the CCD download on first use into the Volume named by `SAPIA_MODAL_VOLUME_BOLTZ_CACHE`, mounted at `/boltz_cache`. It holds `boltz2_conf.ckpt`, `boltz2_aff.ckpt`, `mols/` and `mols.tar`. Budget extra time on the very first run of a fresh cache; never delete that Volume to "clean up".
+Weights and the CCD download on first use into the `sapia-boltz-cache` Volume (this workspace renames it to `boltz-cache` under `[modal.volumes]`), mounted at `/boltz_cache`. It holds `boltz2_conf.ckpt`, `boltz2_aff.ckpt`, `mols/` and `mols.tar`. Budget extra time on the very first run of a fresh cache; never delete that Volume to "clean up".
 
 ## What it collects
 
@@ -126,7 +126,8 @@ Its contract, all enforced at **submit** time (nothing is queued if it raises):
 | Situation | Behaviour |
 | --- | --- |
 | Flag unset | **Byte-identical to bundled boltz**, with or without `--use-msa-server`. Regression-tested. |
-| `--msa-empty-chains` without `--use-msa-server` | **Error.** It cannot be honoured (nothing is searched anyway), and accepting it would hide a forgotten `--use-msa-server`. |
+| `--msa-empty-chains` with no other MSA source | **Error.** Some other chain must get an MSA from `--use-msa-server`, `--msa-file` or `--chain-spec`; without one nothing is searched anyway, and accepting the flag would hide a forgotten `--use-msa-server`. |
+| `--msa-empty-chains` expanding to no chains | **Error**, rather than a silent no-op. |
 | A named chain the complex does not have | **Error**, naming the chains that *are* present. Never a silent no-op — that would mean the binder quietly got an MSA. |
 | A named chain whose sequence is shared with an unnamed chain | **Error.** Identical sequences collapse into one boltz entity, which has one MSA policy. Name all of them or none. |
 | A named chain that `--chains` dropped | **Error** (it is no longer in the complex). |
@@ -136,22 +137,26 @@ Chain letters are **positional in the `/`-chainbreak sequence** (first segment i
 `--chains` has narrowed it — not the chain names in any PDB you started from. After `mkcomplex`
 prepended a target, the binder is the last letter.
 
-What it does **not** do: supply a *pre-computed* MSA (boltz's `msa: <path.a3m>` form) — the
-choice is only searched vs empty; and it cannot tell you whether a searched chain actually found
-homologues. A natural target with no hits behaves like an empty one and no column says so.
+What it does **not** do: tell you whether a searched chain actually found homologues. A natural
+target with no hits behaves like an empty one and no column says so.
 
 ### Where this flag lives
 
-It is **not** in prosapia's bundled boltz. `tools/boltz/` in this repo is a user-side **shadow**
-(`get_builtin("boltz").with_overrides(...)`, replacing only `add_run_args_fn` and
-`build_manifest_fn`); the task script, Modal image and collector are still the bundled ones, and
-the tool keeps the name `boltz`, so every column and every downstream step is unchanged.
-Consequence: like every other custom tool here, **it is only present when `sapia` is run with
-this repo's `tools/` on `$PROSAPIA_TOOLS_DIR`** — i.e. `sapia modal-shell` launched from the
-project root, or the synced vib workspace. Launch the workstation from elsewhere and boltz
-silently reverts to the bundled tool, where `--msa-empty-chains` is simply an unrecognised flag
-(argparse errors — it does not run with the flag ignored). Self-test:
-`uv run python tools/boltz/test_boltz.py`.
+**It is bundled.** `--msa-empty-chains` is part of prosapia's own boltz tool, so it works from
+any working directory and needs nothing in `[core] tools_dir`. The user-side shadow that once
+carried it (`tools/boltz/`, a `get_builtin("boltz").with_overrides(...)` replacing only
+`add_run_args_fn` and `build_manifest_fn`) was **removed in `57fa9e4`** once the flag went
+upstream; there is no `tools/boltz/` and no `test_boltz.py` in this repo any more.
+
+The bundled version is a superset of what the shadow did:
+
+- **`--msa-file CHAINS:PATH`** supplies a *pre-computed* alignment (boltz's `msa: <path.a3m>`
+  form) for the named chains — the shadow could only choose searched vs empty.
+- **`--chain-spec FILE`** sets arbitrary per-entity boltz fields (`msa`, `templates`), and its
+  string values take `{expr}` islands, so **each design can get its own alignment or template**.
+  Files it names are copied into the run.
+
+Both count as "some other chain has an MSA" for the guard in the table above.
 
 ## Templates
 
@@ -174,7 +179,7 @@ fresh container. `--fetch` downloads from RCSB inside the container, which is ho
 staged here (`modal volume put` is unreliable on this network).
 
 **The script lives at `/runs/utils/boltz_template.py` in the workstation.** It is NOT under
-`$PROSAPIA_TOOLS_DIR/_utils/` — that path appeared here until 2026-09-30 and fails with `rc=2`.
+the tools dir's `_utils/` — that path appeared here until 2026-09-30 and fails with `rc=2`.
 
 ### A source chain with UNRESOLVED residues: `--keep-gaps`
 
@@ -315,7 +320,7 @@ templates:
   the `_entity_poly_seq.mon_id` rows per entity and check them before spending.** The one
   legitimate exception is a `--keep-gaps` file, where the surplus declarations are exactly the
   unresolved positions and are deliberately tokenised as absent — see above.
-- **`_atom_site.label_seq_id` must be written, and run 1..N per chain** (under `--keep-gaps`, it is instead the position in the declared range, so it skips the unresolved ones) — a `.` means that residue has no token. gemmi's `assign_label_seq_id()` only numbers residues whose `entity_type` is `Polymer`, and that flag is inherited from the source file: a plain PDB or a bare `_atom_site` mmCIF (most target files here) carries no entity annotation, so hand-built clones arrive as `Unknown` and every residue is skipped without a word. `boltz_template.py` sets it explicitly (fixed 2026-09-30) and raises if any residue is left unnumbered. The symptom, if it ever comes back: `--check` says *"declares N residues but N−k are modelled"* on a file that is otherwise correct, where k is the number of **adjacent identical residue pairs** in the sequence — the checker dedups residues on `(label_seq_id, comp_id)` and `(".", "PRO") == (".", "PRO")`. That is a real bug in the file, never a reason to loosen the check. Self-test: `uv run python utils/test_boltz_template.py`.
+- **`_atom_site.label_seq_id` must be written, and run 1..N per chain** (under `--keep-gaps`, it is instead the position in the declared range, so it skips the unresolved ones) — a `.` means that residue has no token. gemmi's `assign_label_seq_id()` only numbers residues whose `entity_type` is `Polymer`, and that flag is inherited from the source file: a plain PDB or a bare `_atom_site` mmCIF (most target files here) carries no entity annotation, so hand-built clones arrive as `Unknown` and every residue is skipped without a word. `boltz_template.py` sets it explicitly (fixed 2026-09-30) and raises if any residue is left unnumbered. The symptom, if it ever comes back: `--check` says *"declares N residues but N−k are modelled"* on a file that is otherwise correct, where k is the number of **adjacent identical residue pairs** in the sequence — the checker dedups residues on `(label_seq_id, comp_id)` and `(".", "PRO") == (".", "PRO")`. That is a real bug in the file, never a reason to loosen the check. Verify a written file with the script's own checker — `boltz_template.py --check <file.cif> --expect-chains A,B,C` (add `--expect-declared N`), which exits non-zero on a bad file. (There is no `utils/test_boltz_template.py`: it was removed, and only a stale `.pyc` is left behind.)
 - Do not template the binder chain.
 - Forced templates steer, they do not constrain. **Always superpose the predicted target chains
   back onto the template and exclude rows where the target did not land.** In one batch only
