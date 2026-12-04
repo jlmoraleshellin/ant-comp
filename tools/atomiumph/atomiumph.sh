@@ -13,7 +13,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Slurm-only activation: the script must export ATOMIUMPH and, if needed, ATOMIUMPH_PYTHON.
-sapia_activate SAPIA_ACTIVATE_ATOMIUMPH
+sapia_activate
 
 ATOMIUMPH_PYTHON=${ATOMIUMPH_PYTHON:-python}
 : "${ATOMIUMPH:?ATOMIUMPH must point at the AtomiUM-pH checkout (the image sets it on Modal; the activation script elsewhere)}"

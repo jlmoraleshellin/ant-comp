@@ -567,8 +567,10 @@ def _check_no_stale_outputs(out_dir: Path, existing: set[str], wanted: set[str])
             f"every submit and the run sidecar is rewritten, so collect would stamp "
             f"those older results with THIS run's parameters (--model-noise, "
             f"--center-mode, the chains, --apo-weight, --protect-titratable). "
-            f"RETRYING A FAILED SUBSET NEEDS A NEW -l/--dir-label: the two leaves "
-            f"collect into the SAME table, so nothing is lost by splitting them. "
+            f"RETRYING A FAILED SUBSET NEEDS A NEW --table-label: atomiumph is a "
+            f"create tool and has had no -l/--dir-label since the 2026-12-04 pin bump, "
+            f"so a fresh child table is the only way to get a fresh leaf. Note the "
+            f"retry then lands in its OWN table, not beside the first attempt. "
             f"Alternatively re-submit the full set, or remove that directory yourself "
             f"if the old results are finished with. Nothing is deleted automatically."
         )
@@ -599,7 +601,8 @@ def _symlink_member(pdb_src: Path, inputs_dir: Path, name: str) -> None:
     elif link.exists():
         raise FileExistsError(
             f"{link} exists and is not a symlink; refusing to overwrite it (delete the "
-            f"leaf dir, or rerun with a new -l/--dir-label)"
+            f"leaf dir, or rerun with a new --table-label: this is a create tool and has "
+            f"no -l/--dir-label)"
         )
     link.symlink_to(pdb_src)
 
