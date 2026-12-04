@@ -211,7 +211,7 @@ All columns leaf-prefixed `atomiumph_`; read the trust columns above first.
 | Column | Meaning | How to read it |
 | --- | --- | --- |
 | `status` | `OK` or `error: …` | **The only proof of success.** An error row is the single `<parent>_p0` row with counts and **no science columns** |
-| `sequence` | Canonical 1-letter binder sequence | **What folding tools consume** (`-i atomiumph_sequence`, via `mkcomplex`) |
+| `sequence` | Canonical 1-letter binder sequence | **What folding tools consume** (`-i atomiumph_sequence`, via `seqjoin`) |
 | `sequence_ext` | The same design with explicit protonation tokens | For reading and an orthogonal pKa check; **never a predictor input**; validated per row, emptied on failure with `ext_status` saying why |
 | `lambda` | The sweep value this draw was sampled at | `0.0` rows are the control arm |
 | `ddE_mean` | `mean(dE_complex) − mean(dE_apo)` over centres | **NA on a `--binder-alone` run.** **The selection metric, higher is better.** Equal improvement in complex and apo is a pKa shift, not a switch, which is why `dE` alone must not be ranked on. **Read WITH `ddE_min`** |
@@ -240,7 +240,7 @@ All columns leaf-prefixed `atomiumph_`; read the trust columns above first.
 
 On disk per stem (globbed; layout `<leaf>/.submissions/<NN>/grp_<g>/out/`, or `<leaf>/grp_<g>/out/` on a leaf written before submission dirs; every submission is searched, newest first, and per stem the newest one's files win): `<stem>.fa`, `<stem>.ext.fa`, `<stem>.metrics.csv`, `<stem>.centers.json`, `<stem>.couplings.csv` (coupling scope only), plus upstream's ignored `summary.csv`.
 
-**Never pass `-i atomiumph_path` downstream.** It is the parent's whole `<stem>.fa` (every design on that parent plus the `_native` echo) and the **same path on every child row**, so a downstream tool would read N sequences where it expected one, include the undesigned input, and repeat the work per child. The per-design column is `atomiumph_sequence` (`sapia run mkcomplex <run_dir> -t <child> -i atomiumph_sequence …`); likewise never `atomiumph_metrics_path`.
+**Never pass `-i atomiumph_path` downstream.** It is the parent's whole `<stem>.fa` (every design on that parent plus the `_native` echo) and the **same path on every child row**, so a downstream tool would read N sequences where it expected one, include the undesigned input, and repeat the work per child. The per-design column is `atomiumph_sequence` (`sapia run seqjoin <run_dir> -t <child> -i atomiumph_sequence …`); likewise never `atomiumph_metrics_path`.
 
 ## Filters
 
@@ -314,7 +314,7 @@ None is checked by the collector (they span the table, the task `.out` and the i
 
 ## What it is blind to
 
-- **Whether the sequence folds to the designed backbone**: fold `sequence` (`mkcomplex` → `boltz`), check self-consistency with `usalign`, confidence with `boltzconf`.
+- **Whether the sequence folds to the designed backbone**: fold `sequence` (`seqjoin` → `boltz`), check self-consistency with `usalign`, confidence with `boltzconf`.
 - **Whether the binder still binds**: `ddE` is a *difference*, so a design can improve its switch while destroying the interface. Re-score after folding with `cms`, `pyrosetta` (`if_dG`, `if_dSASA`), `epitope` and `dockq`.
 - **The actual pKa and pH window** (model log-probabilities, not a titration): confirm with `propka`.
 - **Whether the chains you named are the chains you meant**: `chainsel`/`epitope` establish identity.

@@ -6,7 +6,7 @@ more than in the free binder (``ddE = dE(complex) - dE(apo binder)``). The input
 be a complex, so ``--binder-chains`` and ``--target-chains`` are required and disjoint,
 ``--center-mode`` has no default, and ``--lam`` must contain 0.0 (the control cannot be
 recovered without a GPU rerun). Premise, columns and traps:
-``.claude/skills/atomiumph/SKILL.md``.
+``docs/tools/atomiumph.md``.
 
 ``action="create"``: rows are ``<parent>_p<i>``, one per (lambda, sample) draw, so a
 structure yields ``len(--lam) x --num-seq`` rows.
@@ -157,7 +157,7 @@ def _check_chains(args: AtomiumphArgs) -> tuple[str, str]:
     if not binder:
         raise ValueError(
             "--binder-chains is required: name the chain(s) to redesign, e.g. "
-            "'B' (rfd3 binder complexes in this workspace are usually target=A, "
+            "'B' (a generated binder complex usually carries target=A, "
             "binder=B -- check the structure, do not assume)"
         )
     if args.binder_alone:
@@ -699,7 +699,7 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         help="REQUIRED. Chain(s) of the binder to redesign, chain mini-language "
         "(':' is an inclusive letter range, ',' separates: 'A:C,E'). Passed to "
         "design_ph.py as a space-separated --binder_chains. No default on purpose: "
-        "upstream's 'A' is wrong for the rfd3 binder complexes in this workspace, "
+        "upstream's 'A' is wrong for a generated binder complex, "
         "which usually carry the target on A and the binder on B.",
     )
     parser.add_argument(
@@ -742,7 +742,7 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         "his_p: protonated His -- binds in ACID, releases at neutral (tumour or "
         "endosomal capture; EGFR). acid_p / all_p: Asp/Glu, which sit near pKa 4 and "
         "only switch below ~5.8 -- DIAGNOSTIC ONLY, not usable for either His "
-        "challenge (README v2 l.30-32). Upstream defaults to acid_p; that default is "
+        "challenge. Upstream defaults to acid_p; that default is "
         "deliberately NOT inherited, because it is wrong for both real use cases and "
         "produces a healthy-looking table of the wrong molecule. NOTE his_s reverses "
         "the charge prior -- it seeks a POSITIVE (Arg/Lys) target environment.",
@@ -751,9 +751,9 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         "--centers-per-type",
         type=int,
         default=2,
-        help="How many centres to pin per TOKEN TYPE (default 2, README v2's "
+        help="How many centres to pin per TOKEN TYPE (default 2, upstream's "
         "TNF-alpha recipe: one histidine gives a transition too shallow to separate "
-        "6.5 from 7.4 when the pH window is <=1.5 units, l.201-203. Upstream's own "
+        "6.5 from 7.4 when the pH window is <=1.5 units. Upstream's own "
         "default is 1). "
         "his_p/his_s have one token type, acid_p two (Asp, Glu) and all_p three, so 2 "
         "here is 2, 4 or 6 centres respectively. Every extra centre scales the "
@@ -783,7 +783,7 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         "to ft_weights_for_pH/ft_model_epoch10_<noise>.pt. tools/atomium's n00..n07 "
         "are the 21-class BASE weights and are refused here. The _v2 pair are "
         "DIFFERENT weights, not newer builds of the other two, so never rank rows "
-        "from two levels together. Default n03_v2 (a user decision of 2026-10-09; "
+        "from two levels together. Default n03_v2 ("
         "upstream's client default is n05) -- the ONE deliberate exception to this "
         "tool's defaults-are-upstream's rule.",
     )
@@ -838,8 +838,8 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         type=str,
         default="coupling",
         choices=list(REDESIGN_SCOPES),
-        help="Which positions may change. 'coupling' (default: README v2 calls it "
-        "the 'default choice for production', l.211; upstream's own default is "
+        help="Which positions may change. 'coupling' (default: upstream calls it "
+        "the 'default choice for production'; its own CLI default is "
         "neighbourhood). 'neighbourhood': "
         "graph neighbours of the centres, capped by --neighbour-k and --max-mutations. "
         "'binder': every designable binder position; for a raw backbone or an "
@@ -853,8 +853,8 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
                         help="Cap on mutations per design (default 20).")
     parser.add_argument("--coupling-radius", type=float, default=12.0,
                         help="Radius of the coupling candidate set, A (default 12.0: "
-                        "README v2 calls 12 'the recommended setting' -- 80%% of the "
-                        "measured influence at 3.4x less compute than 20 A, l.213. "
+                        "upstream calls 12 'the recommended setting' -- 80%% of the "
+                        "measured influence at 3.4x less compute than 20 A. "
                         "Upstream's own default is 15.0).")
     parser.add_argument(
         "--coupling-probe",
@@ -890,11 +890,11 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         default=1,
         choices=[0, 1],
         help="Forwarded verbatim as design_ph.py's --protect_titratable (default 1, a "
-        "user decision of 2026-10-09). SEMANTICS UNVERIFIED: the likely meaning is "
+        "non-upstream default). SEMANTICS NOT ESTABLISHED HERE: the likely meaning is "
         "'keep titratable residues (His/Asp/Glu) that are NOT pinned centres from "
         "being redesigned away', but nothing read here states it. The build dumps "
         "upstream's --help to /opt/atomium_ph/DESIGN_PH_HELP.txt and the task script "
-        "echoes it into the .out -- READ IT on the first run and correct the skill.",
+        "echoes it into the .out -- read it on the first run.",
     )
     parser.add_argument(
         "--charge-prior",
@@ -913,7 +913,7 @@ def add_run_atomiumph_args(parser: ArgumentParser) -> None:
         type=float,
         default=8.0,
         help="Interface radius for --placement-region interface, A (default 8.0: "
-        "README v2 gives 6-8 as the STRICT FIRST SHELL, l.235-236, and the TNF-alpha "
+        "upstream gives 6-8 as the STRICT FIRST SHELL, and its "
         "worked example uses 8.0. Upstream's own default is 12.5, which is permissive "
         "and admits a second shell, so an 'interface' centre need not touch the "
         "target at all).",
