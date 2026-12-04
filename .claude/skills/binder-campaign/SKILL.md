@@ -34,7 +34,7 @@ epitope                hotspot recall/avoidance on the diffusion pose     → ta
 -> Gate 1: did the diffusion land? (hotspot recall)
 chainsel               extract designed binder chain                      → table0 (update)
 proteinmpnn/atomium    binder chain only, target chains fixed             → table1 (child)
-mkcomplex              rebuild the complex: target chains + binder        → table1
+seqjoin              rebuild the complex: target chains + binder        → table1
 boltz                  co-fold, forced template                           → table1
 epitope                hotspot recall/avoidance on the PREDICTED pose     → table1
 usalign                --mm 1 co-fold vs rfd3 backbone: POSE gate         → table1
@@ -45,7 +45,7 @@ usalign                --mm 1 co-fold vs rfd3 backbone: POSE gate         → ta
 -> Further analysis: pyrosetta, cms, ...
 ```
 
-The `usalign --mm 1` pose gate and the `epitope`-on-prediction gate are both Gate 2 and both required: the first asks whether the binder stayed in its designed 3D pose, the second which target residues it actually touches. **`mkcomplex` is not optional**: `proteinmpnn_sequence` is the binder monomer alone, and feeding it to a predictor folds the binder in isolation, answering a different question with no error. The binder-alone screen is optional but standard: the undiluted fold measurement and a pseudo-orthogonal check on the co-fold.
+The `usalign --mm 1` pose gate and the `epitope`-on-prediction gate are both Gate 2 and both required: the first asks whether the binder stayed in its designed 3D pose, the second which target residues it actually touches. **`seqjoin` is not optional**: `proteinmpnn_sequence` is the binder monomer alone, and feeding it to a predictor folds the binder in isolation, answering a different question with no error. The binder-alone screen is optional but standard: the undiluted fold measurement and a pseudo-orthogonal check on the co-fold.
 
 ## 4. The gate order, do not reorder
 

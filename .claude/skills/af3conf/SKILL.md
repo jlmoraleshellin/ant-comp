@@ -82,12 +82,12 @@ Typical, on a real AF3 prediction with no confident interface: the identity orde
 ```bash
 # Smoke-test ONE design first. -w filters on a COLUMN (-w name=... does not work): use that design's exact alphafold3_path.
 sapia run af3conf <run_dir> -t <table> -i alphafold3_path --binder-chains D --target-chains A:C \
-    --sequence-column mkcomplex_sequence -l verification -w alphafold3_path=<exact path of one design>
+    --sequence-column seqjoin_sequence -l verification -w alphafold3_path=<exact path of one design>
 sapia collect af3conf <run_dir> -t <table> -l verification
 
 # The whole table, cutoff stated rather than inherited:
 sapia run af3conf <run_dir> -t <table> -i alphafold3_path --binder-chains D --target-chains A:C \
-    --sequence-column mkcomplex_sequence --ipsae-pae-cutoff 15.0
+    --sequence-column seqjoin_sequence --ipsae-pae-cutoff 15.0
 sapia collect af3conf <run_dir> -t <table>
 ```
 
@@ -95,9 +95,9 @@ sapia collect af3conf <run_dir> -t <table>
 | --- | --- | --- |
 | `-t/--table` | none | **Required** (`update`) |
 | `-i/--input-column` | **`not applicable` sentinel, so effectively required** | AF3's **predicted structure** column (`alphafold3_path` or `alphafold3_<label>_path`), not a sequence column |
-| `--binder-chains` | none | **Required, exactly one chain.** AF3 letters are positional in the sequence it was given; after `mkcomplex` the binder is the **last** chain |
+| `--binder-chains` | none | **Required, exactly one chain.** AF3 letters are positional in the sequence it was given; after `seqjoin` the binder is the **last** chain |
 | `--target-chains` | none | **Required.** Chain mini-language (`A,B,C`, `A:C`), disjoint from the binder. **The order is the order of the per-chain columns** |
-| `--sequence-column` | **unset, so `binder_seq_match` is NA** | The `/`-chainbreak column alphafold3 ran on, normally `mkcomplex_sequence`. Segment *i* is chain `chr(ord('A') + i)` (`prosapia.utils.select_chains`, the rule `alphafold3` letters its chains by). Resolved own-table-first, lineage only with `--allow-lineage` (unlike epitope, which always walks it). An unresolvable sequence or missing binder segment is an **error**; a mismatch is `binder_seq_match = 0`. If alphafold3 ran with `--positions` slicing the binder, the CIF binder is shorter than the segment and the **correct** chain gives `0` |
+| `--sequence-column` | **unset, so `binder_seq_match` is NA** | The `/`-chainbreak column alphafold3 ran on, normally `seqjoin_sequence`. Segment *i* is chain `chr(ord('A') + i)` (`prosapia.utils.select_chains`, the rule `alphafold3` letters its chains by). Resolved own-table-first, lineage only with `--allow-lineage` (unlike epitope, which always walks it). An unresolvable sequence or missing binder segment is an **error**; a mismatch is `binder_seq_match = 0`. If alphafold3 ran with `--positions` slicing the binder, the CIF binder is shorter than the segment and the **correct** chain gives `0` |
 | `--ipsae-pae-cutoff` | `15.0` | Å; a pair counts when `pae[i][j] <` this, strictly. Upper end of the paper's "10 or 15 Å" band, same as boltzconf; echoed into `ipsae_pae_cutoff` |
 | `--allow-lineage` | **off** | Lets structure and sequence columns come from an ancestor table; then read `input_source` and `stem_matches_name` |
 | `--designs-per-task` | `20` | |
@@ -181,9 +181,9 @@ If `chains_ptm_binder` or a per-chain value (`iptm_a` vs `iptm_b`) decides the s
 
 ## Invariants a worker can check
 
-Against numbers af3conf did not compute, on every OK row of a mkcomplex complex:
+Against numbers af3conf did not compute, on every OK row of a seqjoin complex:
 
-- `len(segment[binder letter])` of `mkcomplex_sequence` == the CA count of that chain in the CIF == `binder_n_res`, and that is the designed length; the sum of all segment lengths == `len(token_chain_ids)` in `<prefix>_confidences.json` == `n_res_struct` (no unnamed chains).
+- `len(segment[binder letter])` of `seqjoin_sequence` == the CA count of that chain in the CIF == `binder_n_res`, and that is the designed length; the sum of all segment lengths == `len(token_chain_ids)` in `<prefix>_confidences.json` == `n_res_struct` (no unnamed chains).
 - `ranking_score` == `ranking_score` in the raw `<prefix>_summary_confidences.json` beside `alphafold3_path`; `af3conf_path` and `alphafold3_path` differ only by the `/runs/` prefix.
 - On a design with a confident interface, recompute from the raw JSONs max \|summary `chain_pair_pae_min` − block minimum of `pae`\| under the identity order (≤ ~0.055, equals `chain_pae_min_maxdiff`) and the smallest over every two-chain transposition (equals `chain_pae_min_margin`; > 0.1 for the order check to have meant anything).
 - **Break it on purpose:** a **target** letter as `--binder-chains` must give `binder_seq_match = 1`, a clean `OK`, and `binder_n_res` equal to a target chain's length (only the length gate catches it); a non-AF3 structure column must give `error:` with NA on every row, never a number.

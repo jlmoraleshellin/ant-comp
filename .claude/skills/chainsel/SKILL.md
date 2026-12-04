@@ -15,7 +15,7 @@ It reads a structure column (PDB or mmCIF), keeps the chains you name and writes
 - **You know the chain letters or positions, and the tool trusts them.** An absent chain is an error row and no file, never a shorter file. A chain that is present but wrong (the target extracted instead of the binder, a cut that tiles but lands one residue off) is a clean `OK` file. Read the trust columns below on every row.
 - **Chains are named by AUTH id** (the PDB chain column, `auth_asym_id`), not the mmCIF label id: on an mmCIF with auth H/L and label A/B, `--chains A` is `error: chain A not in <file> (have: H,L)`. **Chains not named are dropped**, with no warning.
 - **First model only**; hydrogens and alternative conformations are dropped on read.
-- **Chain lettering differs between tools.** A predictor letters chains in the order of the `/` sequence that `mkcomplex` built (the binder is usually last); a generator may letter it otherwise. Open one real file before choosing `--chains`.
+- **Chain lettering differs between tools.** A predictor letters chains in the order of the `/` sequence that `seqjoin` built (the binder is usually last); a generator may letter it otherwise. Open one real file before choosing `--chains`.
 
 | Mode | Honest columns | NA by construction |
 | --- | --- | --- |

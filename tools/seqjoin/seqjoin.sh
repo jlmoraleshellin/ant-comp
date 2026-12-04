@@ -2,7 +2,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=1G
 #SBATCH --time=00:10:00
-#SBATCH --job-name=mkcomplex
+#SBATCH --job-name=seqjoin
 
 # One design's complex sequence -> <name>.tsv (name, status, sequence, chain_lens,
 # design_chain_index, design_copies). Manifest line: name, design sequence, prepend, append, copies.
@@ -14,7 +14,7 @@ source "${SAPIA_PRELUDE:?}"
 sapia_activate_workspace
 
 NAME=$(cut -f1 <<<"$SAPIA_LINE")
-echo "[$(date +%T)] task $SAPIA_TASK_ID: mkcomplex for $NAME"
+echo "[$(date +%T)] task $SAPIA_TASK_ID: seqjoin for $NAME"
 
 # A bad design sequence is a row with status 'error: ...' (empty cells -> NA), exit 0.
 awk -F'\t' -v out="$OUT_DIR/$NAME.tsv" '
@@ -27,7 +27,7 @@ function row(status, seq, lens, idx, copies) {
         row("error: malformed manifest line", "", "", "", "")
         exit
     }
-    # Same alphabet as AA in run_mkcomplex.py; keep the two in step.
+    # Same alphabet as AA in run_seqjoin.py; keep the two in step.
     if ($2 !~ /^[ACDEFGHIKLMNPQRSTVWY]+$/) {
         row("error: invalid design sequence (empty, a character outside the 20 standard one-letter codes, or a / chain break): " substr($2, 1, 40), "", "", "", "")
         exit

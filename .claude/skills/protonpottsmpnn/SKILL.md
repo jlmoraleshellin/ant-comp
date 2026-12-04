@@ -91,7 +91,7 @@ model energies z-scored *within one featurised backbone*. Ranking the whole chil
 **This tool designs; it does not fold and it does not measure binding.** A low
 `selective_energy` is the model's claim that the protonated microstate is preferred at the
 pinned centres. It is not evidence of a pH switch. The chain afterwards is unchanged:
-`mkcomplex` → `boltz` → `usalign` / `cms` / `pyrosetta`.
+`seqjoin` → `boltz` → `usalign` / `cms` / `pyrosetta`.
 
 ## HBPLUS — the build dependency the upstream README denies
 
@@ -274,7 +274,7 @@ def apply_filter(df):
 ```
 
 ```bash
-sapia run mkcomplex <run_dir> -t table1_ph -f /runs/filters/ph_switch.py
+sapia run seqjoin <run_dir> -t table1_ph -f /runs/filters/ph_switch.py
 ```
 
 `selective_energy < 0` is the sign test that the protonated state is preferred at all. How
@@ -390,7 +390,7 @@ The repo has three other halves. None of them are this tool:
 - **HBPLUS is required at design time** and the README says otherwise. See above. This is
   the one thing that will stop a first run.
 - **`--seed-column` must give the binder chain ALONE.** A complex-sequence column
-  (`mkcomplex_sequence`) carries the target too, and the length check rejects it with that
+  (`seqjoin_sequence`) carries the target too, and the length check rejects it with that
   explanation. A `--seed-column` that is empty on a row is an **error**, not a silent
   fallback to the native sequence — the two give different designs and the table has to
   record which one ran.

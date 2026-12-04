@@ -22,7 +22,7 @@ ancestor's file; since ``clean_ready`` drops such a row at collect, it KEEPS any
 af3conf_* values it already had (a previous ``OK`` included), so gate filters on
 ``alphafold3_status == "OK"``.
 
-``--sequence-column`` (optional, normally ``mkcomplex_sequence``) follows the same
+``--sequence-column`` (optional, normally ``seqjoin_sequence``) follows the same
 own-table-first rule; the worker compares the CIF chain named by --binder-chains with
 the SAME letter's segment and writes ``binder_seq_match``. It ties the file to the
 sequence for that chain and cannot tell whether that chain is the binder.
@@ -104,7 +104,7 @@ def add_run_af3conf_args(parser: ArgumentParser) -> None:
         "only be reported as an average that reads like one chain's confidence. "
         "Named plural for consistency with boltzconf/epitope/cms; more than one is "
         "an error. The tool does not know which chain is the binder -- AF3's chain "
-        "letters are positional in the sequence it was given (after mkcomplex "
+        "letters are positional in the sequence it was given (after seqjoin "
         "prepended the target, the binder is the LAST chain); check "
         "af3conf_binder_n_res against the expected binder length.",
     )
@@ -145,7 +145,7 @@ def add_run_af3conf_args(parser: ArgumentParser) -> None:
         type=str,
         default=None,
         help="Optional '/'-chainbreak sequence column for the predicted complex "
-        "(normally mkcomplex_sequence -- the column alphafold3 was run on). When "
+        "(normally seqjoin_sequence -- the column alphafold3 was run on). When "
         "given, the one-letter sequence of the CIF chain named by --binder-chains "
         "is compared with the SAME letter's segment of that column (segment i is "
         "chain chr(ord('A')+i), the rule alphafold3 letters its chains by) and "

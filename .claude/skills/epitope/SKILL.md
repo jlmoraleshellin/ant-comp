@@ -199,7 +199,7 @@ every row with no other symptom.
 | Bad input | What happens |
 | --- | --- |
 | Sequence shorter or longer than the design chain | `error: sequence/structure length mismatch: seq_len=3 from column 'atomium_sequence' but n_design_res_struct=6 amino-acid residues in design chain(s) of hit.pdb. Refusing to map …` — **names both numbers** |
-| Sequence contains `/` (a multi-chain string, e.g. `mkcomplex_sequence`) | `error: --sequence-column 'mkcomplex_sequence' holds a MULTI-CHAIN sequence for this design (…): it contains '/'. epitope maps the design chain alone …` — **names the column** |
+| Sequence contains `/` (a multi-chain string, e.g. `seqjoin_sequence`) | `error: --sequence-column 'seqjoin_sequence' holds a MULTI-CHAIN sequence for this design (…): it contains '/'. epitope maps the design chain alone …` — **names the column** |
 | Column empty / absent on the row and every ancestor | `error: --sequence-column 'atomium_sequence' is empty for this design …` |
 
 Non-amino-acid residues in a design chain (an ion, a ligand) are **not** part of the

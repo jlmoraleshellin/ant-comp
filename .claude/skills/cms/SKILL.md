@@ -73,7 +73,7 @@ CMS and SC are only as meaningful as the pose they are computed on:
 | a pyrosetta relaxed structure | The **refined** interface. It is usually higher and smoother than the raw prediction. Compare it only with other relaxed structures. |
 
 Check chain letters in an actual file before choosing chains. The predictor gives the
-binder the **last** letter of the `mkcomplex` entity order, and rfd3 may use another letter
+binder the **last** letter of the `seqjoin` entity order, and rfd3 may use another letter
 (see the chainsel skill). CMS depends on the binder/target split: a swapped or partial
 split gives a plausible, wrong number.
 

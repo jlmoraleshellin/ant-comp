@@ -1,7 +1,7 @@
 ---
 name: pointmut
 description: >-
-  How do I make single-residue changes (point mutations) to a sequence, such as H45A on chain B of a complex or K12R and H45A together, and get each variant as its own row ready for a predictor? The point-mutation tool: a `create` tool that reads a sequence column (one chain, or a `/`-joined complex such as `mkcomplex_sequence`; `-t` and `-i` mandatory) and mints one CHILD row per repeatable `--mut` and input row, carrying `pointmut_sequence` plus the mutation as applied, an optional wild-type check and counts. `mutate` replaces a whole region and changes the length; it is not a point-mutation tool. Load before composing a pointmut run, and before trusting any child: positions are 1-based indices along each chain's own string, NOT structure-file residue numbers (rfd3 and rfd4proteina renumber from 1, a PDB keeps auth numbering), and the wild-type letter, which is optional, is the only guard against a wrong frame. Covers the `--mut` grammar, `{expr}` positions, child names, rerun behaviour. Tested on synthetic data only.
+  How do I make single-residue changes (point mutations) to a sequence, such as H45A on chain B of a complex or K12R and H45A together, and get each variant as its own row ready for a predictor? The point-mutation tool: a `create` tool that reads a sequence column (one chain, or a `/`-joined complex such as `seqjoin_sequence`; `-t` and `-i` mandatory) and mints one CHILD row per repeatable `--mut` and input row, carrying `pointmut_sequence` plus the mutation as applied, an optional wild-type check and counts. `mutate` replaces a whole region and changes the length; it is not a point-mutation tool. Load before composing a pointmut run, and before trusting any child: positions are 1-based indices along each chain's own string, NOT structure-file residue numbers (rfd3 and rfd4proteina renumber from 1, a PDB keeps auth numbering), and the wild-type letter, which is optional, is the only guard against a wrong frame. Covers the `--mut` grammar, `{expr}` positions, child names, rerun behaviour. Tested on synthetic data only.
 ---
 
 # pointmut
@@ -36,7 +36,7 @@ It errors (never clips, wraps or guesses) on: a chain beyond the input's chain c
 ## Invocation and flags
 
 ```bash
-sapia run pointmut <run_dir> -t table1 -i mkcomplex_sequence --table-label pm \
+sapia run pointmut <run_dir> -t table1 -i seqjoin_sequence --table-label pm \
     --mut B:H45A --mut B:H45K --mut 'A:H{centre1_idx1}A,B:K12R'
 #   pointmut: N child task(s) from R row(s) x M --mut (K child(ren) already OK in the child table and skipped; ...)
 #   pointmut: X of them will collect as error rows (grammar, island, chain, position, wild type, input letters).

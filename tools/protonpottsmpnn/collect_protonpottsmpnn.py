@@ -13,7 +13,7 @@ about rather than by the suffix.
 Columns, and how to read them
 -----------------------------
 Science:
-  sequence          1-letter binder sequence -- what you fold (via mkcomplex -> boltz)
+  sequence          1-letter binder sequence -- what you fold (via seqjoin -> boltz)
   extended_tokens   the parallel 3-letter + protonation-state string (… ASP-P … HIS-P …)
   potts_energy      whole-system Potts Hamiltonian; LOWER = stabler
   selective_energy  sum over centres of (e_protonated - e_deprotonated); LOWER = the

@@ -47,7 +47,7 @@ Each failure is an error row naming the reason, except the one marked unchecked.
 ```bash
 # -w filters on a COLUMN (not name=): one design's exact alphafold3_path for the smoke test.
 sapia run af3info <run_dir> -t <table> -i alphafold3_path -l verification -w alphafold3_path=<exact path>   # core only
-sapia run af3info <run_dir> -t <table> -i alphafold3_path --binder-chains D --target-chains A:C --sequence-column mkcomplex_sequence
+sapia run af3info <run_dir> -t <table> -i alphafold3_path --binder-chains D --target-chains A:C --sequence-column seqjoin_sequence
 sapia run af3info <run_dir> -t <table> -i alphafold3_path --designed-chain A --designed-prefix rfd4proteina_loops_c1   # then: sapia collect af3info <run_dir> -t <table>
 # ProteinMPNN-designed residues: paste the SAME string given to proteinmpnn --fixed-positions after '!'
 sapia run af3info <run_dir> -t <table> -i alphafold3_path --region-chain A --region 'mpnn=!1:{rfd4proteina_loops_c1_seg1_start-7},{rfd4proteina_loops_c1_seg1_end+6}:{rfd4proteina_loops_c1_designed_length}'
@@ -59,7 +59,7 @@ sapia run af3info <run_dir> -t <table> -i alphafold3_path -l low70t5 --low-plddt
 | --- | --- | --- |
 | `-t/--table` | none | **Required** |
 | `-i/--input-column` | **sentinel `not applicable`: required in practice** | AF3's predicted structure column (`alphafold3_path`, `alphafold3_<label>_path`) |
-| `--binder-chains` | unset | **exactly one chain**; AF3 letters are positional: after `mkcomplex` the binder is the LAST chain |
+| `--binder-chains` | unset | **exactly one chain**; AF3 letters are positional: after `seqjoin` the binder is the LAST chain |
 | `--target-chains` | unset | chain mini-language (`A,B,C`, `A:C`), disjoint from the binder; **the order is the order of the per-chain columns**, named by the lower-cased letter |
 | `--ipsae-pae-cutoff` | `15.0` | binder block only (error otherwise). Å; a pair counts when `pae < cutoff`, strictly |
 | `--sequence-column` | unset | binder block only (error otherwise). The `/`-chainbreak column alphafold3 ran on; segment i is chain `chr(ord('A') + i)`. If alphafold3 ran with `--positions` slicing the binder, the correct chain gives `0` |
@@ -136,7 +136,7 @@ On a first real leaf under a `verification` label, against numbers af3info did n
 - `plddt_mean` / `plddt_min` equal the mean / min over protein residues of the per-residue mean B-factor of all atoms in the CIF; `n_res_struct` equals `len(token_chain_ids)` in the raw confidences JSON; `chains` equals the CIF's chain ids.
 - Designed: the residue at a segment's start (designed chain, file order) is the one `<prefix>_designed_sequence` has there (independent source); `designed_plddt` equals the mean of the per-residue mean B-factor over those positions; `designed_n_res` = Σ(`seg<k>_end − seg<k>_start + 1`). Break it: `designed_length` edited by one must give `error:` naming both numbers.
 - Regions: recompute `<name>_plddt` from the per-residue mean B-factors at the span positions (`!`: every position not in the string). For an MPNN region, the residues that differ from the backbone's sequence (the parent row) must all lie inside the region, and the fixed ones must be identical.
-- Binder: `binder_n_res` equals the designed length and the segment length in `mkcomplex_sequence`; max \|summary `chain_pair_pae_min` − block minimum of `pae`\| equals `chain_pae_min_maxdiff`, the smallest over every swap equals `chain_pae_min_margin`. A target letter as `--binder-chains` gives a clean `OK`, `binder_seq_match = 1` and a target's length; a non-AF3 structure column gives `error:` and NA everywhere.
+- Binder: `binder_n_res` equals the designed length and the segment length in `seqjoin_sequence`; max \|summary `chain_pair_pae_min` − block minimum of `pae`\| equals `chain_pae_min_maxdiff`, the smallest over every swap equals `chain_pae_min_margin`. A target letter as `--binder-chains` gives a clean `OK`, `binder_seq_match = 1` and a target's length; a non-AF3 structure column gives `error:` and NA everywhere.
 
 ## What it is blind to
 

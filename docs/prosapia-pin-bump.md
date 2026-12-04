@@ -27,7 +27,7 @@ Two things are worth knowing about it:
 
 The real simplification. `sapia_activate_workspace` runs a task in the env `sapia` was submitted from — the workspace venv on vib, the image on Modal — so a pure-Python tool needs **no `[activation]` entry and no script on the cluster**.
 
-Of 33 project tools, **21 took it**: af3conf, af3info, atomprobe, boltzconf, chainsel, designscore, dimerfit, epitope, hbcheck, hbgraft, hisbond, ifacegeom, linkpath, loopscan, mkcomplex, mutate, outerpick, pointmut, rankjoin, ringbuild, ringfit. Nine of those had a `.env` entry pointing at `activation/vib/prosapia_python.sh`; the other twelve had none at all and **died at activation on vib before this bump** — they are now runnable there for the first time.
+Of 33 project tools, **21 took it**: af3conf, af3info, atomprobe, boltzconf, chainsel, designscore, dimerfit, epitope, hbcheck, hbgraft, hisbond, ifacegeom, linkpath, loopscan, seqjoin, mutate, outerpick, pointmut, rankjoin, ringbuild, ringfit. Nine of those had a `.env` entry pointing at `activation/vib/prosapia_python.sh`; the other twelve had none at all and **died at activation on vib before this bump** — they are now runnable there for the first time.
 
 The remaining **12 wrap cluster-installed software** and keep bare `sapia_activate` plus an `[activation]` entry: alascan, atomium, atomiumph, bindcraft2, cms, dockq, hbdesigner, laproteina, propka, protonpottsmpnn, rfd4proteina, rpxdock. (Only six of those have an entry today; the other six were never ported to vib and stay Modal-only, listed commented-out in `prosapia.toml`.)
 
@@ -62,7 +62,7 @@ Documentation corrected for it: the `prosapia` workflow skill (the leaf rule, th
 
 - All 44 tools (33 project + 11 bundled) discover with no import error; `run --help` and `collect --help` parse for every project tool.
 - The prelude's three paths, run in a stripped environment (`env -i`) exactly as an executor calls them: `sapia_activate_workspace` resolves `python` to the workspace venv with gemmi and numpy importable; bare `sapia_activate` sources the script `$SAPIA_ACTIVATE` names; with no entry it fails with `sapia: set [activation] <tool> in your prosapia config`; both are no-ops under `SAPIA_SCHEDULER=modal`.
-- A full local-executor `run` + `collect` of `mkcomplex` (update, workspace activation) wrote correct `mkcomplex_*` columns onto a two-row imported table.
+- A full local-executor `run` + `collect` of `seqjoin` (update, workspace activation) wrote correct `seqjoin_*` columns onto a two-row imported table.
 - A local `pointmut` run (create) confirmed the new label contract end to end: `-l v1` is rejected with `unrecognized arguments`, `--table-label v1` minted `table1_v1` with leaf dir `table1_v1/pointmut/` and bare `pointmut_*` columns.
 
 **Not verified:** anything on vib or Modal. No cluster run and no Modal submit has happened on the new pin. Before the first real step, `bash scripts/vib.sh status` will report `pin: MISMATCH` — the workspace venv needs `bootstrap` (with `--commit <pushed sha>` if `uv.lock` still points at an editable checkout), and the first `sync` must carry the new `prosapia.toml`.

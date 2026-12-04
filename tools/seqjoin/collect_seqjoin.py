@@ -1,5 +1,5 @@
 """
-Collect mkcomplex results into the table.
+Collect seqjoin results into the table.
 
 Reads <name>.tsv for each design and writes <leaf>_status plus:
 
@@ -11,7 +11,7 @@ Reads <name>.tsv for each design and writes <leaf>_status plus:
 The design chains are chains design_chain_index .. design_chain_index + design_copies - 1.
 
 Usage:
-    sapia collect mkcomplex outputs/RUN --table table1
+    sapia collect seqjoin outputs/RUN --table table1
 """
 
 import re
@@ -39,7 +39,7 @@ def _consistent(seq, lens, idx, copies) -> bool:
     )
 
 
-def collect_mkcomplex(ctx: CollectCtx) -> CollectEach:
+def collect_seqjoin(ctx: CollectCtx) -> CollectEach:
     # The TSV is parsed by hand, not with pandas.read_csv as make_symmdef does: a ragged row,
     # a stray quote or bad bytes must become an error row for that design, never abort the
     # collect for every design.

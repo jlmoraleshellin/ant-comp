@@ -1,4 +1,4 @@
-"""Modal image for mkcomplex (``--executor modal``): the task is bash and awk, so bare Debian."""
+"""Modal image for seqjoin (``--executor modal``): the task is bash and awk, so bare Debian."""
 
 import modal
 

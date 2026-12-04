@@ -114,7 +114,7 @@ Flags, columns and traps: ``.claude/skills/mutate/SKILL.md``.
 
 Usage:
     sapia run mutate outputs/20260928_100140_7ojg_binder \\
-        --table table1 -i mkcomplex_sequence -l loopcut \\
+        --table table1 -i seqjoin_sequence -l loopcut \\
         --region 49:95 --chains A:F --replacement GGSGG --expect-removed <the 47-mer>
 """
 

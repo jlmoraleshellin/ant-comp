@@ -78,7 +78,7 @@ Not collected by prosapia. They are in the per-prediction confidence JSON at
 `<out_dir>/boltz_results_shard_*/predictions/<name>/confidence_<name>_model_0.json`:
 
 - `chains_ptm` — `{"0": …, "1": …}`, **chain index is positional from the input YAML**, so the
-  binder is the last index if `mkcomplex` prepended the target.
+  binder is the last index if `seqjoin` prepended the target.
 - `pair_chains_iptm` — full N×N. **Not symmetric** (observed max asymmetry 0.079); symmetrise
   by averaging both directions. The diagonal just repeats `chains_ptm`.
 
@@ -111,7 +111,7 @@ key is searched), and **`--msa-empty-chains` is how you ask for it**:
 
 ```bash
 # 2-chain complex: A the natural target (searched), B the de-novo binder (no MSA)
-sapia run boltz <run_dir> -t table1 -i mkcomplex_sequence \
+sapia run boltz <run_dir> -t table1 -i seqjoin_sequence \
     --use-msa-server --msa-empty-chains B
 ```
 
@@ -134,7 +134,7 @@ Its contract, all enforced at **submit** time (nothing is queued if it raises):
 | Every chain named | Same YAML as plain `msa: empty` everywhere. |
 
 Chain letters are **positional in the `/`-chainbreak sequence** (first segment is `A`), *after*
-`--chains` has narrowed it — not the chain names in any PDB you started from. After `mkcomplex`
+`--chains` has narrowed it — not the chain names in any PDB you started from. After `seqjoin`
 prepended a target, the binder is the last letter.
 
 What it does **not** do: tell you whether a searched chain actually found homologues. A natural

@@ -69,7 +69,7 @@ sapia collect mutate <run_dir> -t table1 -l <label> --force
 | Flag | Default | Notes |
 | --- | --- | --- |
 | `-t/--table` | **none; required** | The table holding the complex column; the `mutate_*` columns are written into it |
-| `-i/--input-column` | **none (sentinel `not applicable`); mandatory** | The column holding the `/` complex, e.g. `mkcomplex_sequence`. No other tool's column name is assumed. The builder raises without it, listing the table's `*_sequence` columns, and raises if the column is not in this table (the lineage is never walked for the sequence) |
+| `-i/--input-column` | **none (sentinel `not applicable`); mandatory** | The column holding the `/` complex, e.g. `seqjoin_sequence`. No other tool's column name is assumed. The builder raises without it, listing the table's `*_sequence` columns, and raises if the column is not in this table (the lineage is never walked for the sequence) |
 | `-l/--dir-label` | `""` | Names this parameter set: columns `mutate_<label>_*`, leaf dir `mutate_<label>`. **One label per parameter set**; repeat it on collect. A leaf takes one input column |
 | `--region` | **none; required** | Positions mini-language, 1-based inclusive `start:end`. Must be ONE contiguous ascending span (see below). `{expr}` islands allowed. Open-ended ranges (`49:`) are refused |
 | `--chains` | **none; required** | Chain mini-language: `A:F`, `A,B,C`, `A:C,E`. **There is no "all chains" form** (an empty spec expands to nothing and is refused), so name every chain of the oligomer. Letters map positionally onto the `/` segments (A = first). A chain named twice is refused |
@@ -119,7 +119,7 @@ One spelling for all: lower-case snake_case, quantity first and qualifier last (
 | `removed` (**trust**) | cut segment of each edited chain, `/`-joined in `--chains` order | strings; a homo-oligomer gives N identical segments; NA on error rows |
 | `sequence` | the whole edited `/` complex | the predictor's input column; NA on error rows |
 | `chain_lens_before` | per-chain residue counts of the input, comma-joined, chain order | present on an error row when the input itself was valid and a result file was read |
-| `chain_lens_after` | the same after the edit, every chain | compare with mkcomplex `chain_lens`; NA on error rows |
+| `chain_lens_after` | the same after the edit, every chain | compare with seqjoin `chain_lens`; NA on error rows |
 | `len_before` | total residues of the input | integer |
 | `len_after` | total residues after the edit | integer; NA on error rows |
 | `len_delta` | `len_after - len_before`, **signed: negative = shorter** | integer; `-252` for six chains each losing 42; NA on error rows, never 0 |
@@ -293,7 +293,7 @@ def compare_table(table_tsv, sub_dir, expected_n, prefix="mutate_"):
     print(f"table agrees with {len(raw)} raw results")
 
 # worked example (both calls take the SAME expected_n, the N of the submit line for this submission):
-#   recompute("<table backup made before a collect>.tsv", "<run_dir>/table1/mutate/.submissions/00", "mkcomplex_sequence",
+#   recompute("<table backup made before a collect>.tsv", "<run_dir>/table1/mutate/.submissions/00", "seqjoin_sequence",
 #             "ABCDEF", [(49, 95)], "GGSGG", expected_n=<N>, expect=<the 47-mer or None>)
 #   compare_table("<run_dir>/table1.tsv", "<run_dir>/table1/mutate/.submissions/00", expected_n=<N>)
 ```
@@ -313,5 +313,5 @@ Never exercised on a real leaf, so unknown until a verification run: that the ex
 - **Whether the numbering frame is right.** It cannot know what the residues are in a structure. `--expect-removed` and `mutate_removed` are the only checks, and both rest on you knowing what the cut should be. Structure-side numbering is answered by the tool that made the structure (for example `rfd4proteina_src_map` for rfd4proteina outputs).
 - **Folding, stability, and whether the cut loop or the replacement matters structurally.** A `GGSGG` swap can remove a helix cap or a binding contact and the row is still `OK`. Structural consequences need a predictor on `mutate_sequence` (boltz, alphafold3) and then `boltzconf`, `af3conf`, `usalign` or `pyrosetta` on the result.
 - **The other columns of the row.** It does not remap hotspots, centres or networks and does not mark any column as stale; see "What `update` means here".
-- **Chain identity.** It maps letters to segments by position only. It does not check that segment B is the chain you call B in a structure; that depends on the tool that made the column (for an mkcomplex table, its `design_chain_index` and `chain_lens` say where the design chain sits).
+- **Chain identity.** It maps letters to segments by position only. It does not check that segment B is the chain you call B in a structure; that depends on the tool that made the column (for an seqjoin table, its `design_chain_index` and `chain_lens` say where the design chain sits).
 - **Unedited chains.** They are copied verbatim and checked only for the 20-letter alphabet.

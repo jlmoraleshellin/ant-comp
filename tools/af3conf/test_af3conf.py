@@ -650,11 +650,11 @@ COMPLEX = [("A", ["ALA", "LYS", "GLU"]), ("B", ["GLY", "TRP"])]
 def test_binder_seq_match_one_zero_and_na(tmp_path):
     cif = make_prediction(tmp_path, "seq", COMPLEX)
     ok = run_worker(tmp_path, cif, "seq", "B", "A", sequence="AKE/GW",
-                    sequence_column="mkcomplex_sequence")
+                    sequence_column="seqjoin_sequence")
     assert ok["status"] == "OK" and ok["binder_seq_match"] == "1"
     # A mismatch is a TRUST VALUE, not an error: the row is still scored.
     bad = run_worker(tmp_path, cif, "seq", "B", "A", sequence="AKE/GY",
-                     sequence_column="mkcomplex_sequence")
+                     sequence_column="seqjoin_sequence")
     assert bad["status"] == "OK" and bad["binder_seq_match"] == "0"
     got = collect_one(tmp_path, "seq")
     assert got["status"] == "OK" and got["data"]["binder_seq_match"] == 0
@@ -676,7 +676,7 @@ def test_binder_seq_match_cannot_tell_which_chain_is_the_binder(tmp_path):
         [("A", target), ("B", target), ("C", target), ("D", ["GLY", "TRP"])],
     )
     row = run_worker(tmp_path, cif, "wrongbinder", "A", "B,C,D", sequence="AKES/AKES/AKES/GW",
-                     sequence_column="mkcomplex_sequence")
+                     sequence_column="seqjoin_sequence")
     assert row["status"] == "OK" and row["binder_seq_match"] == "1"
     assert row["binder_n_res"] == "4"   # a target protomer's length, not the binder's 2
 
@@ -684,10 +684,10 @@ def test_binder_seq_match_cannot_tell_which_chain_is_the_binder(tmp_path):
 def test_binder_seq_unresolvable_or_missing_segment_is_error(tmp_path):
     cif = make_prediction(tmp_path, "seqerr", COMPLEX)
     row = run_worker(tmp_path, cif, "seqerr", "B", "A", sequence="",
-                     sequence_column="mkcomplex_sequence")
+                     sequence_column="seqjoin_sequence")
     assert "could not be resolved" in row["status"]
     row = run_worker(tmp_path, cif, "seqerr", "B", "A", sequence="AKE",
-                     sequence_column="mkcomplex_sequence")
+                     sequence_column="seqjoin_sequence")
     assert "no segment for binder chain B" in row["status"]
     assert row["binder_seq_match"] == ""
 
@@ -697,7 +697,7 @@ def test_binder_seq_match_survives_a_later_error(tmp_path):
     summary is missing' says the file is not this design's."""
     cif = make_prediction(tmp_path, "seqlate", COMPLEX, write_summary=False)
     row = run_worker(tmp_path, cif, "seqlate", "B", "A", sequence="AKE/GY",
-                     sequence_column="mkcomplex_sequence")
+                     sequence_column="seqjoin_sequence")
     assert row["status"].startswith("error:") and "summary_confidences" in row["status"]
     assert row["binder_seq_match"] == "0"
     assert row["binder_plddt"] == "" and row["ranking_score"] == ""
@@ -877,13 +877,13 @@ def test_manifest_sequence_column(tmp_path):
     s = {"d1": tmp_path / "d1_model.cif", "d2": tmp_path / "d2_model.cif"}
     rows, sub, _ = build_manifest(
         tmp_path, s, binder_chains="D", target_chains="A:C",
-        sequence_column="mkcomplex_sequence",
-        columns={"mkcomplex_sequence": ["aaa/AAA/AAA/ g g g", ""]},
+        sequence_column="seqjoin_sequence",
+        columns={"seqjoin_sequence": ["aaa/AAA/AAA/ g g g", ""]},
     )
-    assert rows[0][5] == "mkcomplex_sequence"
+    assert rows[0][5] == "seqjoin_sequence"
     assert sub[0][3] == "AAA/AAA/AAA/GGG" and sub[1][3] == ""
     with pytest.raises(ValueError, match="no --sequence-column"):
-        build_manifest(tmp_path, s, sequence_column="mkcomplex_sequence")
+        build_manifest(tmp_path, s, sequence_column="seqjoin_sequence")
 
 
 def test_manifest_refuses_labels_that_collide_with_per_chain_columns(tmp_path):

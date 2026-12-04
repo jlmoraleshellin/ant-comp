@@ -799,7 +799,7 @@ def main() -> None:
 
             multi = run_worker(
                 tmp, pdb, "seq_multi", "A96,A99",
-                sequence="MHKYWD/GGGG", seq_source="mkcomplex_sequence",
+                sequence="MHKYWD/GGGG", seq_source="seqjoin_sequence",
             )
             status = str(multi["status"])
             check(
@@ -807,7 +807,7 @@ def main() -> None:
                 f"a '/' in the sequence is an ERROR naming the problem ({status})",
             )
             check(
-                "mkcomplex_sequence" in status,
+                "seqjoin_sequence" in status,
                 f"and names the column that was wrong ({status})",
             )
 

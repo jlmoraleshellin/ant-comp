@@ -14,7 +14,7 @@ Runs on both executors: Modal (own image, built from source) and vib (the `[acti
 
 AF3 predicts the entities you hand it. The premise is that each entity's **sequence and its MSA describe the same molecule**, and that the chain letters in your flags are the chains you think.
 
-- **Chain letters are positional in the `/`-chainbreak sequence**, after `--chains` selection: first segment is A, second B, and so on. The sequence carries no chain-letter information. **Which column you pass decides the letters** — `proteinmpnn_sequence` is the binder alone (one chain), `mkcomplex_sequence` is the whole complex. Count the `/` before writing any chain letter.
+- **Chain letters are positional in the `/`-chainbreak sequence**, after `--chains` selection: first segment is A, second B, and so on. The sequence carries no chain-letter information. **Which column you pass decides the letters** — `proteinmpnn_sequence` is the binder alone (one chain), `seqjoin_sequence` is the whole complex. Count the `/` before writing any chain letter.
 - A letter the complex does not have is an **error**. A letter that exists but is the wrong molecule is **not** — it will happily give the binder the target's MSA.
 - **Chains sharing a sequence collapse into ONE entity** with a multi-letter id, so a per-chain policy is really per-**entity**. For a homo-oligomeric target that is correct: one MSA covers every copy. Name them together (`--msa-file A:C=target.a3m`); naming only some raises at submit. **Do not reach for `--chains` to silence that** — dropping a protomer predicts a *different complex*, still collects `OK`, and gives an `iptm` not comparable with the one you are ranking against.
 - **It always returns numbers.** No input makes AF3 report that the question was meaningless. A confident prediction of the wrong complex looks exactly like a confident prediction of the right one.
@@ -51,15 +51,15 @@ The staleness is **one-sided, and it is the output half**. The *inputs* are clea
 # A,B,C are one entity taking one MSA; D is the binder, left empty.
 # Note A:C= — the separator is '=', and the chains are the same mini-language as
 # --chains, so 'ABC=' is an ERROR and 'A:C=' is how you name three chains.
-# -i mkcomplex_sequence is REQUIRED: a four-segment A/B/C/D sequence only exists after
-# mkcomplex. With the default -i this fails with "names chain(s) B,C,D, which this
+# -i seqjoin_sequence is REQUIRED: a four-segment A/B/C/D sequence only exists after
+# seqjoin. With the default -i this fails with "names chain(s) B,C,D, which this
 # complex does not have".
-sapia run alphafold3 <run_dir> -t table1 -i mkcomplex_sequence \
+sapia run alphafold3 <run_dir> -t table1 -i seqjoin_sequence \
     --msa-file A:C=/runs/assets/af3_msa/target_unpaired.a3m \
     --msa-empty-chains D --shard-size 10
 
-# single-chain target after mkcomplex (A = target, B = binder)
-sapia run alphafold3 <run_dir> -t table1 -i mkcomplex_sequence \
+# single-chain target after seqjoin (A = target, B = binder)
+sapia run alphafold3 <run_dir> -t table1 -i seqjoin_sequence \
     --msa-file A=/runs/assets/target.a3m --msa-empty-chains B
 
 # the binder alone, straight off proteinmpnn (one chain, default -i is fine)
@@ -113,7 +113,7 @@ The manifest records, **per shard**, whether every protein entity in every JSON 
 | What you see | What it is |
 | --- | --- |
 | `chains A,B,C share one sequence and therefore form a SINGLE AlphaFold3 entity` | You named only part of a homo-oligomeric group. Name them together: `--msa-file A:C=<a3m>`. **Do not work around it with `--chains`.** |
-| `names chain(s) B,C,D, which this complex does not have` | A multi-chain flag against a single-chain column. Add `-i mkcomplex_sequence`. |
+| `names chain(s) B,C,D, which this complex does not have` | A multi-chain flag against a single-chain column. Add `-i seqjoin_sequence`. |
 | `--msa-file 'ABC=/p' … chain range 'ABC' must use single letters` | The chains half is the ordinary mini-language now. Write `A:C=/p` or `A,B,C=/p`. |
 | `--msa-file 'A:C:/p' must be CHAINS=PATH, e.g. --msa-file A:C=t.a3m` | **The separator is `=`, not `:`**; a recipe written with the old `:` form hits this. |
 | `--msa-file: chain(s) X already have an MSA policy` | Two flags claim the same chain — typically `--msa-empty-chains D` plus a range that ran past the target. |

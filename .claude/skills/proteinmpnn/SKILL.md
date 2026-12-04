@@ -1,7 +1,7 @@
 ---
 name: proteinmpnn
 description: >-
-  ProteinMPNN sequence design on Modal. Load before composing a proteinmpnn run. Traps: from an rfdiffusion3 table pass `-i rfdiffusion3_path` or nothing is submitted; a bare flag in `--set` needs `--set=`; `--fixed-positions` requires a chain list; fixing a whole target chain can substitute for mkcomplex. This is the BUNDLED tool: the project fork was removed on 2026-12-04, so `proteinmpnn_designed_*` and `proteinmpnn_seg<k>_*` are no longer written (the same measurement survives as `atomium_designed_*`).
+  ProteinMPNN sequence design on Modal. Load before composing a proteinmpnn run. Traps: from an rfdiffusion3 table pass `-i rfdiffusion3_path` or nothing is submitted; a bare flag in `--set` needs `--set=`; `--fixed-positions` requires a chain list; fixing a whole target chain can substitute for seqjoin. This is the BUNDLED tool: the project fork was removed on 2026-12-04, so `proteinmpnn_designed_*` and `proteinmpnn_seg<k>_*` are no longer written (the same measurement survives as `atomium_designed_*`).
 ---
 
 # proteinmpnn
@@ -83,10 +83,10 @@ chain list nothing matches, the fixed dict comes back empty for *every* chain, a
 structure is redesigned at exit 0. Group count matters too: one group too few is an
 `IndexError` (loud), but a group of the wrong *length* silently frees the residues it misses.
 
-### Designing all chains with the target fixed (instead of mkcomplex)
+### Designing all chains with the target fixed (instead of seqjoin)
 
 The FASTA holds **only the designed chains**, `/`-joined — that is why
-`proteinmpnn_sequence` is the binder monomer alone and why `mkcomplex` exists. Making the
+`proteinmpnn_sequence` is the binder monomer alone and why `seqjoin` exists. Making the
 target a *designed* chain with every position fixed should bring it back into the sequence:
 
 ```bash
@@ -103,11 +103,11 @@ binder-only and stay comparable to tables built the other way.
 **Unverified in this workspace.** Read from upstream source, never run here. Test on one
 backbone and one sequence, checking for a target+binder-length record, before trusting it.
 
-**Prefer `mkcomplex` anyway**, unless you actually need part of the target redesigned:
+**Prefer `seqjoin` anyway**, unless you actually need part of the target redesigned:
 
 - It keeps the folded target sequence **independent of the design coordinates** — swapping a
   crystallographic construct variant for wild-type, restoring a trimmed region, or
-  listing an oligomer's chains in mkcomplex `--prepend` is a flag change, not a re-run of sequence design.
+  listing an oligomer's chains in seqjoin `--prepend` is a flag change, not a re-run of sequence design.
 - It preserves the categorical check: `fixed_chains=['A'], designed_chains=['B']` in every
   FASTA header and no target-length record anywhere. Under fixed positions every record is
   target+binder length and "was the target redesigned?" becomes a string diff you must run

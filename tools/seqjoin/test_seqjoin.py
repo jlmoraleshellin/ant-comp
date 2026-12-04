@@ -1,4 +1,4 @@
-"""Tests for mkcomplex: builder, task script (run once in a subprocess) and collector."""
+"""Tests for seqjoin: builder, task script (run once in a subprocess) and collector."""
 
 import importlib.util
 import os
@@ -25,8 +25,8 @@ def _load(name: str):
     return module
 
 
-run_mkcomplex = _load("run_mkcomplex")
-collect_mkcomplex = _load("collect_mkcomplex")
+run_seqjoin = _load("run_seqjoin")
+collect_seqjoin = _load("collect_seqjoin")
 
 COLUMN = "proteinmpnn_sequence"
 HEADER = "name\tstatus\tsequence\tchain_lens\tdesign_chain_index\tdesign_copies\n"
@@ -46,10 +46,10 @@ def build(df: pd.DataFrame | None = None, input_column: str = COLUMN, **flags):
     })
     df = table() if df is None else df
     ctx = ManifestCtx(
-        source_df=df, target_df=df, args=args, submission_dir=Path("."), leaf="mkcomplex",
+        source_df=df, target_df=df, args=args, submission_dir=Path("."), leaf="seqjoin",
         tool_creates_table=False, lookup=lambda *_: None, write_meta=lambda **_: None,
     )
-    rows = run_mkcomplex.build_mkcomplex_manifest(ctx)
+    rows = run_seqjoin.build_seqjoin_manifest(ctx)
     assert args.gpus_per_task == 0
     return rows
 
@@ -59,15 +59,17 @@ def _cap_memory():
 
 
 def run_script(tmp_path: Path, rows, **env_extra) -> Path:
-    """Run mkcomplex.sh once per manifest line, as the local executor does."""
+    """Run seqjoin.sh once per manifest line, as the local executor does."""
     manifest, out = tmp_path / "manifest.txt", tmp_path / "out"
     out.mkdir(parents=True, exist_ok=True)
     write_manifest(manifest, rows)
     env = {k: v for k, v in os.environ.items() if not k.startswith("SAPIA_")}
-    env.update(SAPIA_PRELUDE=str(PRELUDE_PATH), SAPIA_SCHEDULER="local", SAPIA_TOOL_DIR=str(HERE), **env_extra)
+    # The prelude's sapia_activate_workspace needs the submit interpreter under SAPIA_SCHEDULER=local.
+    env.update(SAPIA_PRELUDE=str(PRELUDE_PATH), SAPIA_SCHEDULER="local", SAPIA_TOOL_DIR=str(HERE),
+               SAPIA_PYTHON=sys.executable, **env_extra)
     for task_id in range(1, len(rows) + 1):
         proc = subprocess.run(
-            ["bash", str(HERE / "mkcomplex.sh"), str(manifest), str(out)],
+            ["bash", str(HERE / "seqjoin.sh"), str(manifest), str(out)],
             env={**env, "SAPIA_TASK_ID": str(task_id)}, cwd=tmp_path,
             capture_output=True, text=True, timeout=10, preexec_fn=_cap_memory,
         )
@@ -77,12 +79,12 @@ def run_script(tmp_path: Path, rows, **env_extra) -> Path:
 
 def collect(df: pd.DataFrame, leaf_dir: Path):
     ctx = CollectCtx(
-        df=df, args=Namespace(force=False), table_name="table1", leaf="mkcomplex",
-        leaf_dir=leaf_dir, out_dir=leaf_dir, status_col="mkcomplex_status",
-        path_col="mkcomplex_path", parent_table=None, parent_df=pd.DataFrame(),
+        df=df, args=Namespace(force=False), table_name="table1", leaf="seqjoin",
+        leaf_dir=leaf_dir, out_dir=leaf_dir, status_col="seqjoin_status",
+        path_col="seqjoin_path", parent_table=None, parent_df=pd.DataFrame(),
         lookup=lambda *_: None, creates_table=False, default_input_column=COLUMN,
     )
-    return by_design(collect_mkcomplex.collect_mkcomplex)(ctx)
+    return by_design(collect_seqjoin.collect_seqjoin)(ctx)
 
 
 def raw(tmp_path: Path, rows, **env_extra) -> dict:
@@ -99,39 +101,39 @@ def assemble(tmp_path: Path, df: pd.DataFrame | None = None, **flags) -> dict:
 
 def test_prepend_append_order_and_columns(tmp_path):
     got = assemble(tmp_path, prepend="TT,NN", append="VV")["d1"]
-    assert got["mkcomplex_status"] == "OK"
-    assert got["mkcomplex_sequence"] == "TT/NN/MKV/VV"
-    assert got["mkcomplex_chain_lens"] == "2,2,3,2"
-    assert got["mkcomplex_design_chain_index"] == 2
-    assert got["mkcomplex_design_copies"] == 1
+    assert got["seqjoin_status"] == "OK"
+    assert got["seqjoin_sequence"] == "TT/NN/MKV/VV"
+    assert got["seqjoin_chain_lens"] == "2,2,3,2"
+    assert got["seqjoin_design_chain_index"] == 2
+    assert got["seqjoin_design_copies"] == 1
 
 
 def test_copies_with_fixed_chains_and_alone(tmp_path):
     got = assemble(tmp_path, prepend="TT", append="VV", copies=3)["d2"]
-    assert got["mkcomplex_sequence"] == "TT/GGSGGW/GGSGGW/GGSGGW/VV"
-    assert got["mkcomplex_chain_lens"] == "2,6,6,6,2"
-    assert got["mkcomplex_design_chain_index"] == 1
-    assert got["mkcomplex_design_copies"] == 3
+    assert got["seqjoin_sequence"] == "TT/GGSGGW/GGSGGW/GGSGGW/VV"
+    assert got["seqjoin_chain_lens"] == "2,6,6,6,2"
+    assert got["seqjoin_design_chain_index"] == 1
+    assert got["seqjoin_design_copies"] == 3
 
     (tmp_path / "b").mkdir()
     alone = assemble(tmp_path / "b", copies=2)
-    assert alone["d1"]["mkcomplex_sequence"] == "MKV/MKV"
-    assert alone["d1"]["mkcomplex_chain_lens"] == "3,3"
-    assert alone["d1"]["mkcomplex_design_chain_index"] == 0
-    assert alone["d1"]["mkcomplex_design_copies"] == 2
+    assert alone["d1"]["seqjoin_sequence"] == "MKV/MKV"
+    assert alone["d1"]["seqjoin_chain_lens"] == "3,3"
+    assert alone["d1"]["seqjoin_design_chain_index"] == 0
+    assert alone["d1"]["seqjoin_design_copies"] == 2
 
 
 def test_prepend_with_three_copies(tmp_path):
     got = assemble(tmp_path, prepend="TT", copies=3)["d1"]
-    assert got["mkcomplex_sequence"] == "TT/MKV/MKV/MKV"
-    assert got["mkcomplex_chain_lens"] == "2,3,3,3"
-    assert (got["mkcomplex_design_chain_index"], got["mkcomplex_design_copies"]) == (1, 3)
+    assert got["seqjoin_sequence"] == "TT/MKV/MKV/MKV"
+    assert got["seqjoin_chain_lens"] == "2,3,3,3"
+    assert (got["seqjoin_design_chain_index"], got["seqjoin_design_copies"]) == (1, 3)
 
 
 def test_manifest_row_and_single_prepend(tmp_path):
     rows = build(prepend="TT", append="")
     assert rows[0] == ("d1", "MKV", "TT", "", "1")
-    assert assemble(tmp_path, prepend="TT")["d2"]["mkcomplex_sequence"] == "TT/GGSGGW"
+    assert assemble(tmp_path, prepend="TT")["d2"]["seqjoin_sequence"] == "TT/GGSGGW"
 
 
 def test_chain_cap(tmp_path):
@@ -152,27 +154,27 @@ def test_bad_fixed_chain_is_a_submit_error(flag, bad):
 def test_bad_design_sequence_is_an_error_row_with_na(tmp_path):
     df = table(designs={"ok": "MKV", "x": "MKXV", "multi": "MKV/MKV", "lower": "mkv"})
     got = assemble(tmp_path, df, prepend="TT")
-    assert got["ok"]["mkcomplex_status"] == "OK"
+    assert got["ok"]["seqjoin_status"] == "OK"
     for name in ("x", "multi", "lower"):
         row = got[name]
-        assert row["mkcomplex_status"].startswith("error: invalid design sequence"), name
-        assert all(row[f"mkcomplex_{c}"] is None for c in FOUR), name
+        assert row["seqjoin_status"].startswith("error: invalid design sequence"), name
+        assert all(row[f"seqjoin_{c}"] is None for c in FOUR), name
 
 
 def test_append_only_and_whitespace_handling(tmp_path):
     got = assemble(tmp_path, table(designs={"a": " MKV ", "b": "MKV"}), append="VV")["a"]
-    assert got["mkcomplex_sequence"] == "MKV/VV"
-    assert got["mkcomplex_chain_lens"] == "3,2"
-    assert got["mkcomplex_design_chain_index"] == 0
-    assert got["mkcomplex_design_copies"] == 1
-    assert assemble(tmp_path / "s", prepend="T, T ,\tT")["d1"]["mkcomplex_sequence"] == "T/T/T/MKV"
+    assert got["seqjoin_sequence"] == "MKV/VV"
+    assert got["seqjoin_chain_lens"] == "3,2"
+    assert got["seqjoin_design_chain_index"] == 0
+    assert got["seqjoin_design_copies"] == 1
+    assert assemble(tmp_path / "s", prepend="T, T ,\tT")["d1"]["seqjoin_sequence"] == "T/T/T/MKV"
 
 
 @pytest.mark.parametrize("cell", ["   ", "MK V", "MK\u00a0V"])
 def test_blank_or_interior_space_design_is_an_error_row(tmp_path, cell):
     got = assemble(tmp_path, table(designs={"d1": cell}), prepend="TT")["d1"]
-    assert got["mkcomplex_status"].startswith("error: invalid design sequence")
-    assert got["mkcomplex_sequence"] is None
+    assert got["seqjoin_status"].startswith("error: invalid design sequence")
+    assert got["seqjoin_sequence"] is None
 
 
 @pytest.mark.parametrize("cell", ["MKV\n", "MKV\t", "MKV\r\n", "\tMKV \n"])
@@ -203,22 +205,22 @@ def test_design_cell_with_tab_or_newline_is_a_submit_error(char):
 )
 def test_malformed_manifest_line_is_an_error_row_not_a_hang(tmp_path, row):
     got = raw(tmp_path, [row])["d1"]
-    assert got["mkcomplex_status"] == "error: malformed manifest line"
-    assert all(got[f"mkcomplex_{c}"] is None for c in FOUR)
+    assert got["seqjoin_status"] == "error: malformed manifest line"
+    assert all(got[f"seqjoin_{c}"] is None for c in FOUR)
 
 
 def test_copies_at_the_cap(tmp_path):
     got = raw(tmp_path, [("d1", "MKV", "", "", "26")])["d1"]
-    assert got["mkcomplex_design_copies"] == 26
-    assert got["mkcomplex_chain_lens"] == ",".join(["3"] * 26)
+    assert got["seqjoin_design_copies"] == 26
+    assert got["seqjoin_chain_lens"] == ",".join(["3"] * 26)
 
 
 def test_non_ascii_design_straddling_byte_40_does_not_break_collect(tmp_path):
     cell = "M" * 39 + "\u00e9" * 3
     for i, loc in enumerate(("C", "C.UTF-8")):  # bytewise and char-wise substr
         got = raw(tmp_path / str(i), [("d1", cell, "TT", "", "1")], LC_ALL=loc)["d1"]
-        assert got["mkcomplex_status"].startswith("error: invalid design sequence"), loc
-        assert got["mkcomplex_sequence"] is None
+        assert got["seqjoin_status"].startswith("error: invalid design sequence"), loc
+        assert got["seqjoin_sequence"] is None
 
 
 def test_refusals():
@@ -242,15 +244,15 @@ def test_missing_input_column_names_it_and_lists_sequence_columns():
 
 
 def test_already_ok_rows_are_not_resubmitted():
-    df = table().assign(mkcomplex_status=["OK", "error: x"])
+    df = table().assign(seqjoin_status=["OK", "error: x"])
     assert [r[0] for r in build(df, prepend="TT")] == ["d2"]
 
 
 def test_no_tsv_anywhere_is_marked_missing_by_the_framework(tmp_path):
-    leaf = tmp_path / "mkcomplex"
+    leaf = tmp_path / "seqjoin"
     (leaf / ".submissions" / "00").mkdir(parents=True)
     got = collect(table(), leaf)
-    assert got == {"d1": {"mkcomplex_status": "missing"}, "d2": {"mkcomplex_status": "missing"}}
+    assert got == {"d1": {"seqjoin_status": "missing"}, "d2": {"seqjoin_status": "missing"}}
 
 
 SUB = {"00": "AA", "01": "BB"}
@@ -258,7 +260,7 @@ SUB = {"00": "AA", "01": "BB"}
 
 def _two_submissions(tmp_path: Path) -> Path:
     """Submission 00 ran d1 and d2; submission 01 re-ran both but d1's task was killed."""
-    leaf = tmp_path / "mkcomplex"
+    leaf = tmp_path / "seqjoin"
     for sub, name in (("00", "d1"), ("00", "d2"), ("01", "d2")):
         out = leaf / ".submissions" / sub
         out.mkdir(parents=True, exist_ok=True)
@@ -270,8 +272,8 @@ def _two_submissions(tmp_path: Path) -> Path:
 
 def test_newest_submission_answers_when_it_has_a_tsv(tmp_path):
     got = collect(table(), _two_submissions(tmp_path))
-    assert got["d2"]["mkcomplex_sequence"] == "TT/BB"
-    assert got["d2"]["mkcomplex_design_chain_index"] == 1
+    assert got["d2"]["seqjoin_sequence"] == "TT/BB"
+    assert got["d2"]["seqjoin_design_chain_index"] == 1
 
 
 @pytest.mark.xfail(
@@ -281,22 +283,22 @@ def test_newest_submission_answers_when_it_has_a_tsv(tmp_path):
 )
 def test_killed_task_in_newest_submission_is_missing_not_the_older_result(tmp_path):
     got = collect(table(), _two_submissions(tmp_path))
-    assert got["d1"] == {"mkcomplex_status": "missing"}
+    assert got["d1"] == {"seqjoin_status": "missing"}
 
 
 def test_header_only_and_empty_tsv_are_error_rows(tmp_path):
-    leaf = tmp_path / "mkcomplex"
+    leaf = tmp_path / "seqjoin"
     (leaf / ".submissions" / "00").mkdir(parents=True)
     (leaf / ".submissions" / "00" / "d1.tsv").write_text(HEADER)
     (leaf / ".submissions" / "00" / "d2.tsv").write_text("")
     got = collect(table(), leaf)
-    assert got["d1"]["mkcomplex_status"] == "error: empty tsv"
-    assert got["d2"]["mkcomplex_status"] == "error: empty tsv"
+    assert got["d1"]["seqjoin_status"] == "error: empty tsv"
+    assert got["d2"]["seqjoin_status"] == "error: empty tsv"
 
 
 
 def collect_tsv(tmp_path: Path, text: str) -> dict:
-    leaf = tmp_path / "mkcomplex"
+    leaf = tmp_path / "seqjoin"
     (leaf / ".submissions" / "00").mkdir(parents=True)
     (leaf / ".submissions" / "00" / "d1.tsv").write_bytes(text.encode() if isinstance(text, str) else text)
     return collect(table(designs={"d1": "MKV"}), leaf)["d1"]
@@ -304,8 +306,8 @@ def collect_tsv(tmp_path: Path, text: str) -> dict:
 
 def test_empty_tsv_clears_all_columns(tmp_path):
     got = collect_tsv(tmp_path, HEADER)
-    assert got["mkcomplex_status"] == "error: empty tsv"
-    assert all(got[f"mkcomplex_{c}"] is None for c in FOUR)
+    assert got["seqjoin_status"] == "error: empty tsv"
+    assert all(got[f"seqjoin_{c}"] is None for c in FOUR)
 
 
 @pytest.mark.parametrize(
@@ -334,45 +336,45 @@ def test_empty_tsv_clears_all_columns(tmp_path):
 )
 def test_inconsistent_ok_row_is_an_error_row(tmp_path, body):
     got = collect_tsv(tmp_path, HEADER + body)
-    assert got["mkcomplex_status"] == "error: inconsistent tsv"
-    assert all(got[f"mkcomplex_{c}"] is None for c in FOUR)
+    assert got["seqjoin_status"] == "error: inconsistent tsv"
+    assert all(got[f"seqjoin_{c}"] is None for c in FOUR)
 
 
 def test_tsv_cut_before_its_final_newline_is_inconsistent(tmp_path):
     got = collect_tsv(tmp_path, HEADER + "d1\tOK\tMKV/MKV\t3,3\t0\t1")  # copies '12' cut to '1'
-    assert got["mkcomplex_status"] == "error: inconsistent tsv"
-    assert all(got[f"mkcomplex_{c}"] is None for c in FOUR)
+    assert got["seqjoin_status"] == "error: inconsistent tsv"
+    assert all(got[f"seqjoin_{c}"] is None for c in FOUR)
 
 
 def test_invalid_bytes_inside_the_sequence_are_inconsistent(tmp_path):
     got = collect_tsv(tmp_path, (HEADER + "d1\tOK\tMK\xffV/MKV\t3,3\t0\t1\n").encode("latin-1"))
-    assert got["mkcomplex_status"] == "error: inconsistent tsv"
+    assert got["seqjoin_status"] == "error: inconsistent tsv"
 
 
 def test_crlf_tsv_collects(tmp_path):
     text = (HEADER + "d1\tOK\tTT/MKV\t2,3\t1\t1\n").replace("\n", "\r\n")
     assert collect_tsv(tmp_path, text) == {
-        "mkcomplex_status": "OK", "mkcomplex_sequence": "TT/MKV", "mkcomplex_chain_lens": "2,3",
-        "mkcomplex_design_chain_index": 1, "mkcomplex_design_copies": 1,
+        "seqjoin_status": "OK", "seqjoin_sequence": "TT/MKV", "seqjoin_chain_lens": "2,3",
+        "seqjoin_design_chain_index": 1, "seqjoin_design_copies": 1,
     }
 
 
 @pytest.mark.parametrize("body", ["d1\tOK\tMKV/MKV\t3,3\t0\t1\textra\n", "d1\tOK\tMKV\n"])
 def test_wrong_field_count_is_an_error_row_not_an_abort(tmp_path, body):
     got = collect_tsv(tmp_path, HEADER + body)
-    assert got["mkcomplex_status"].startswith("error: ")
-    assert got["mkcomplex_sequence"] is None
+    assert got["seqjoin_status"].startswith("error: ")
+    assert got["seqjoin_sequence"] is None
 
 
 def test_unicode_line_separator_in_an_error_message_does_not_split_the_row(tmp_path):
     got = collect_tsv(tmp_path, HEADER + "d1\terror: bad \u2028 x\t\t\t\t\n")
-    assert got["mkcomplex_status"] == "error: bad \u2028 x"
+    assert got["seqjoin_status"] == "error: bad \u2028 x"
 
 
 def test_blank_status_is_an_explicit_error(tmp_path):
     got = collect_tsv(tmp_path, HEADER + "d1\t\tMKV/MKV\t3,3\t0\t1\n")
-    assert got["mkcomplex_status"].startswith("error: ") and "nan" not in got["mkcomplex_status"]
-    assert got["mkcomplex_sequence"] is None
+    assert got["seqjoin_status"].startswith("error: ") and "nan" not in got["seqjoin_status"]
+    assert got["seqjoin_sequence"] is None
 
 
 def test_old_eight_column_tsv_still_collects(tmp_path):
@@ -382,12 +384,12 @@ def test_old_eight_column_tsv_still_collects(tmp_path):
     )
     got = collect_tsv(tmp_path, old)
     assert got == {
-        "mkcomplex_status": "OK", "mkcomplex_sequence": "TT/MKV",
-        "mkcomplex_chain_lens": "2,3", "mkcomplex_design_chain_index": 1, "mkcomplex_design_copies": 1,
+        "seqjoin_status": "OK", "seqjoin_sequence": "TT/MKV",
+        "seqjoin_chain_lens": "2,3", "seqjoin_design_chain_index": 1, "seqjoin_design_copies": 1,
     }
 
 
 def test_invalid_utf8_in_a_tsv_does_not_abort_collect(tmp_path):
     bad = (HEADER + "d1\terror: bad: M\xc3\t\t\t\t\n").encode("latin-1")
     got = collect_tsv(tmp_path, bad)
-    assert got["mkcomplex_status"].startswith("error: bad")
+    assert got["seqjoin_status"].startswith("error: bad")

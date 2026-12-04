@@ -8,10 +8,10 @@ standard uppercase letters. Identical chains collapse into one predictor entity,
 chains design_chain_index .. design_chain_index + design_copies - 1 of the output.
 
 Usage:
-    sapia run mkcomplex outputs/RUN --table table1 \
+    sapia run seqjoin outputs/RUN --table table1 \
         --prepend MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQ
 
-    sapia run mkcomplex outputs/RUN --table table1 --prepend T,T,T --copies 3 -C 400
+    sapia run seqjoin outputs/RUN --table table1 --prepend T,T,T --copies 3 -C 400
 
 Each design is one task (one container on Modal), so pass a larger -C (e.g. 400) for a wide table.
 """
@@ -22,19 +22,19 @@ from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
 
-# Same alphabet as the awk regex in mkcomplex.sh; keep the two in step.
+# Same alphabet as the awk regex in seqjoin.sh; keep the two in step.
 AA = re.compile(r"[ACDEFGHIKLMNPQRSTVWY]+")
 # Predictors map chains onto letters A-Z and silently drop any chain past the 26th.
 MAX_CHAINS = 26
 
 
-class MkcomplexArgs(CommonArgs):
+class SeqjoinArgs(CommonArgs):
     prepend: str
     append: str
     copies: int
 
 
-def add_run_mkcomplex_args(parser: ArgumentParser) -> None:
+def add_run_seqjoin_args(parser: ArgumentParser) -> None:
     parser.add_argument(
         "--prepend",
         default="",
@@ -65,7 +65,7 @@ def _chains(flag: str, value: str) -> list[str]:
     return chains
 
 
-def build_mkcomplex_manifest(ctx: ManifestCtx[MkcomplexArgs]) -> list[tuple[str, ...]]:
+def build_seqjoin_manifest(ctx: ManifestCtx[SeqjoinArgs]) -> list[tuple[str, ...]]:
     ctx.args.gpus_per_task = 0  # CPU-only tool
     args = ctx.args
 

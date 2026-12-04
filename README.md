@@ -101,7 +101,7 @@ Same CLI, same tables, same skills. A `run_dir` lives on **one** backend — not
 | Completion signal | `.exit` files | `squeue` / `sacct` |
 | Waiting | no queue; first run builds an image (10–15 min) | queue waits, minutes to hours |
 | Cost | billed per second | free, but nodes are shared with the lab |
-| Custom tools | **all six** | `mkcomplex`, `chainsel`, `ringfit` only |
+| Custom tools | **all six** | `seqjoin`, `chainsel`, `ringfit` only |
 
 On vib the workspace is an rsync'd copy of this repo with its own venv, resynced before every submit — so **a local edit to a tool or activation script is live on the next run, with no commit and no push**. That is the vib equivalent of Modal shipping your working tree into the image.
 
@@ -120,7 +120,7 @@ docs/              vib.md
 campaigns/         campaign reports — the scientific record
 ```
 
-**Custom tools:** `cms` (interface contact surface + shape complementarity), `chainsel` (extract or merge chains), `mkcomplex` (rebuild a complex around a designed binder), `ringfit` (does a binder straddle two protomers of an oligomer), `bindcraft2` (a whole binder campaign in one step), `atomium` (ProteinMPNN-like design with a private model).
+**Custom tools:** `cms` (interface contact surface + shape complementarity), `chainsel` (extract or merge chains), `seqjoin` (rebuild a complex around a designed binder), `ringfit` (does a binder straddle two protomers of an oligomer), `bindcraft2` (a whole binder campaign in one step), `atomium` (ProteinMPNN-like design with a private model).
 
 Ask the thinker to write a campaign report into `campaigns/` before closing a session. Skills accumulate tool knowledge; nothing accumulates scientific knowledge unless you write it down. See `campaigns/20260928_7ojg_slyb_binder.md` for the shape.
 

@@ -285,7 +285,7 @@ def add_run_af3info_args(parser: ArgumentParser) -> None:
         type=str,
         default=None,
         help="Binder block only, optional: the '/'-chainbreak sequence column alphafold3 ran "
-        "on (normally mkcomplex_sequence). The CIF chain named by --binder-chains is compared "
+        "on (normally seqjoin_sequence). The CIF chain named by --binder-chains is compared "
         "with the SAME letter's segment and binder_seq_match written 1/0; unset = NA "
         "(unchecked). Resolved like the structure column.",
     )

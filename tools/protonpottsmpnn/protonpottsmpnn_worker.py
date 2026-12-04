@@ -207,7 +207,7 @@ def _run(config: dict[str, Any], out_dir: Path) -> None:
                 f"--seed-column gave a sequence of length {len(seed_sequence)} but "
                 f"chain {binder_chain} has {len(binder_idx)} residues. The seed must be "
                 f"the binder chain ALONE -- if it came from a complex-sequence column "
-                f"(e.g. mkcomplex_sequence) it carries the target chains too."
+                f"(e.g. seqjoin_sequence) it carries the target chains too."
             )
         reference = seed_sequence
         initial_sequences = [seed_sequence]

@@ -253,7 +253,7 @@ PyRosetta packing is minutes, not seconds (`RESOURCES` timeout is 4 h).
 
 | Column | Meaning |
 | --- | --- |
-| `fold_sequence` | **The sequence a predictor may fold — not `path`.** The STAGED INPUT's binder-chain sequence with the network's binder positions overwritten by the network residues: every residue the input already had is kept, only the network changes. One-letter, in the chain's own order. **NA** (never an empty string) when the binder chain cannot be identified — read `fold_seq_note`. Only as good as the staged input: if that was poly-glycine, so is this. Feed it on with `mkcomplex -i hbdesigner_fold_sequence`, then a predictor. |
+| `fold_sequence` | **The sequence a predictor may fold — not `path`.** The STAGED INPUT's binder-chain sequence with the network's binder positions overwritten by the network residues: every residue the input already had is kept, only the network changes. One-letter, in the chain's own order. **NA** (never an empty string) when the binder chain cannot be identified — read `fold_seq_note`. Only as good as the staged input: if that was poly-glycine, so is this. Feed it on with `seqjoin -i hbdesigner_fold_sequence`, then a predictor. |
 | `n_fold_changes` | How many of the network's binder positions differ from the staged input's residue there. `0` is legitimate (the network re-chose what was already there). Not a quality score, and neither direction is "better" — it is how far the binder moved. |
 | `fold_chain` | The chain `fold_sequence` belongs to: the single network chain **not** in `--omit-chains`. NA with the other two. On a monomer run the one network chain is trivially the binder, so a monomer DOES get a sequence. |
 | `centers` | The designed **histidines on the binder**, in hisbond's centres format: `'<index0>:HIS'` joined by `;`, e.g. `'11:HIS;19:HIS'`. **`index0` is 0-based into `fold_sequence`** (hence into the binder chain in file order), **not** a residue number — `fold_sequence[index0] == 'H'` is checked before the column is written. The token is always a bare `HIS`: hbdesigner designs the residue, not its protonation state, so `HIS-S`/`HIS-P` would assert something it never measured. **NA, never `''`**, when the network put no histidine on the binder — hisbond *raises* on an empty centres cell, so a `""` here would look hisbond-ready and is not. |
@@ -351,8 +351,8 @@ sapia run proteinmpnn <run_dir> -t table1 -i hbdesigner_path \
   hand off to **proteinmpnn** with the network fixed, below. Everything outside
   the network still has to be designed.
 - **Adding a network to a binder that ALREADY has a sequence**: hand off
-  `hbdesigner_fold_sequence` to **mkcomplex**, then a predictor —
-  `sapia run mkcomplex <run_dir> -t <child table> -i hbdesigner_fold_sequence …`.
+  `hbdesigner_fold_sequence` to **seqjoin**, then a predictor —
+  `sapia run seqjoin <run_dir> -t <child table> -i hbdesigner_fold_sequence …`.
   Redesigning the whole binder here would throw away the sequence that already
   works (and, after a one-protomer cut, the contacts to the hidden protomer — see
   the recipe section). The graft column changes only the network positions.
@@ -390,7 +390,7 @@ sapia run hisbond <run_dir> -t <child table> -i <predicted structure column> \
   measure the parent's own His as though it were the designed centre and return
   a plausible number. Check that `-i` is the prediction made from this row.
 - **`--binder-chain` is the chain in the PREDICTED structure, not
-  `hbdesigner_fold_chain`.** The letter is set by **mkcomplex's segment order**:
+  `hbdesigner_fold_chain`.** The letter is set by **seqjoin's segment order**:
   in the triD complexes the three target copies are prepended, so the binder
   comes out as `D`. `hbdesigner_fold_chain` names the chain in hbdesigner's own
   output and need not be the same letter. Note the length check only
@@ -401,7 +401,7 @@ sapia run hisbond <run_dir> -t <child table> -i <predicted structure column> \
 - Then `propka --resnums` (or `--auto-centres`) with hisbond's centre numbers, as in the
   `ph-switch` skill.
 
-The order for a grafted design is: `mkcomplex -i hbdesigner_fold_sequence` → a
+The order for a grafted design is: `seqjoin -i hbdesigner_fold_sequence` → a
 predictor → relax → `hisbond` / `propka`.
 
 ## The hand-off to proteinmpnn

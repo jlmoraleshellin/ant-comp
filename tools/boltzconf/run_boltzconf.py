@@ -91,7 +91,7 @@ def add_run_boltzconf_args(parser: ArgumentParser) -> None:
         "only be reported as an average that reads like one chain's confidence. "
         "Named plural for consistency with epitope/cms; more than one is an error. "
         "The tool does not know which chain is the binder -- check the letter "
-        "against the prediction's own chain order (after mkcomplex prepended the "
+        "against the prediction's own chain order (after seqjoin prepended the "
         "target, the binder is the LAST chain) and boltzconf_binder_n_res against "
         "the expected binder length.",
     )

@@ -507,7 +507,7 @@ def design_identities(
             f"design ({sequence[:40]}...): it contains '/'. epitope maps the design "
             f"chain alone -- name the single designed chain's column (e.g. "
             f"proteinmpnn_sequence / atomium_sequence), not a complex sequence such "
-            f"as mkcomplex_sequence"
+            f"as seqjoin_sequence"
         )
     if len(sequence) != n_struct:
         raise ValueError(

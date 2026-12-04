@@ -41,7 +41,7 @@ PREMISE -- read this before trusting any number
   * This tool DESIGNS. It does not fold, and it does not measure binding. A low
     ``selective_energy`` is a model's claim that the protonated microstate is preferred
     at the pinned centres -- not evidence of a pH switch. Fold with ``boltz`` (via
-    ``mkcomplex``) and score the interface with ``cms`` / ``pyrosetta`` as usual.
+    ``seqjoin``) and score the interface with ``cms`` / ``pyrosetta`` as usual.
 
 What this tool deliberately does NOT wrap
 -----------------------------------------
