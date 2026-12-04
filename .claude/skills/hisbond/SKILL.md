@@ -6,7 +6,7 @@ description: >-
 
 # hisbond
 
-**Custom tool** (`tools/hisbond/`, not bundled with prosapia). **`action: update`**: annotates the table it ran against and mints no child. **`-t`, `-i/--input-column`, `--binder-chain` and `--target-chains` are required** (no honest default for any of them). CPU only: the builder forces `gpus_per_task = 0`, so `-g 0` is never needed. Runs on **both executors**: `modal_image.py` ships (`debian_slim` + `gemmi==0.7.5` + `numpy`), and on vib `SAPIA_ACTIVATE_HISBOND` in `.env` points at `activation/vib/prosapia_python.sh`. Resources: 1 CPU, 2 GiB, 20 min per task. **Point `-i` at a relaxed PDB (`-i pyrosetta_path`) for the roles**: only a file with hydrogens gives `role_basis == tautomer`.
+**Custom tool** (`tools/hisbond/`, not bundled with prosapia). **`action: update`**: annotates the table it ran against and mints no child. **`-t`, `-i/--input-column`, `--binder-chain` and `--target-chains` are required** (no honest default for any of them). CPU only: the builder forces `gpus_per_task = 0`, so `-g 0` is never needed. Runs on **both executors**: `modal_image.py` ships (`debian_slim` + `gemmi==0.7.5` + `numpy`), and on vib the task script calls `sapia_activate_workspace`, so it runs in the submitting venv and needs no `[activation]` entry in `prosapia.toml` and no activation script. Resources: 1 CPU, 2 GiB, 20 min per task. **Point `-i` at a relaxed PDB (`-i pyrosetta_path`) for the roles**: only a file with hydrogens gives `role_basis == tautomer`.
 
 It answers one question: **for each designed His centre, does the imidazole reach a polar atom of the target (or of the rest of its own binder), through which ring nitrogen, and is that contact one acid would break?** Campaign sequencing and shortlist rules live in `ph-switch`, the run loop in `running-a-step`, commissioning in `verifying-a-tool`.
 
@@ -129,7 +129,7 @@ All of these are `KeyError`: `n_centres_his_ok`, `centers_hb_target`, `n_centres
 
 ## What it collects
 
-All columns are leaf-prefixed `hisbond_` (`hisbond_<label>_` with `-l`). On disk: one `<name>.tsv` per design under `<run_dir>/<table>/hisbond[_<label>]/`, plus sub-manifests in `hisbond_tasks/`. Trust columns are in the table above.
+All columns are leaf-prefixed `hisbond_` (`hisbond_<label>_` with `-l`). On disk: one `<name>.tsv` per design under `<run_dir>/<table>/hisbond[_<label>]/.submissions/<NN>/`, plus that submission's sub-manifests in `hisbond_tasks/` (a leaf written before submission dirs holds both directly under the leaf). Collect answers each design from the newest submission whose sub-manifests list it. Trust columns are in the table above.
 
 | Column | Meaning | How to read it |
 | --- | --- | --- |
@@ -280,7 +280,7 @@ An integral float (`12.0`, which is what these columns are in any real table) re
 - **A role call rests on one structure.** In a Rosetta pose the tautomer is the energy function's choice for that pose, and a second relax or another predictor can flip it and every role on that centre. **Require a switch-candidate call to repeat across two independent structures before spending on it**; a tautomer that flips between leaves is undetermined, not a contradiction.
 - **A `:none` placeholder is not an entry.** *Signature of the mistake:* summing `acc+don+amb+incoh+unclass` over a centre and expecting the number of `;`-separated items in the two per-nitrogen cells. A centre with no qualifying contact contributes one placeholder per cell and zero entries. The `;` inside a per-nitrogen cell separates ENTRIES, not centres.
 - **A leaf run before a column family existed lacks it, and re-collecting adds nothing.** A plain re-collect leaves already-`OK` rows alone; `collect --force` turns them into `error: OK row missing per_centre_nd1_target,per_centre_role_target,...` (the completeness check working, not a crash). **Re-RUN the leaf (`--force`); old leaves are re-run, not patched.**
-- **A corrected run needs `--force` or a new `-l`**: rows already `OK` are skipped. The builder deletes each ready design's stale `<name>.tsv` only after every refusal guard has passed, so a refused submit leaves earlier results intact and a task killed afterwards collects as `missing`, never as the previous `OK`.
+- **A corrected run needs `--force` or a new `-l`**: rows already `OK` are skipped. Every run writes into a fresh `.submissions/<NN>/` and lists its designs in `hisbond_tasks/`, so a refused submit leaves earlier results intact and a task killed afterwards collects as `missing`, never as an older submission's `OK`.
 - **Submit proof per executor** (`Submitting N designs`, `<script>_modal.json` on Modal, job IDs on vib) is in `running-a-step`; an exit code proves nothing.
 
 **Where the rule is narrower than the sentence describing it** (none observed to bite on Boltz output, each would bite elsewhere):

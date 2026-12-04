@@ -109,10 +109,10 @@ def _resolve(ctx: ManifestCtx[HisbondArgs], name: str, column: str) -> str | Non
     back to an ancestor (that would describe another design). Only an ABSENT column
     walks the lineage, nearest ancestor first, as in usalign's ``--col-b``.
     """
-    if column in ctx.df.columns:
-        if name not in ctx.df.index:
+    if column in ctx.source_df.columns:
+        if name not in ctx.source_df.index:
             return None
-        return _clean(ctx.df.at[name, column])
+        return _clean(ctx.source_df.at[name, column])
     return _clean(ctx.lookup(name, column))
 
 
@@ -428,7 +428,7 @@ def build_hisbond_manifest(ctx: ManifestCtx[HisbondArgs]) -> list[tuple[str, ...
 
     column = ctx.args.input_column
     if column == NO_DEFAULT_COLUMN:
-        available = ", ".join(str(c) for c in ctx.df.columns if str(c).endswith("_path"))
+        available = ", ".join(str(c) for c in ctx.source_df.columns if str(c).endswith("_path"))
         raise ValueError(
             f"hisbond has no default input column: pass -i/--input-column with the "
             f"structure column holding the PREDICTED COMPLEX (binder + target). "
@@ -439,8 +439,8 @@ def build_hisbond_manifest(ctx: ManifestCtx[HisbondArgs]) -> list[tuple[str, ...
         )
 
     # Not ctx.ready: it drops blank-input rows, which must become error rows.
-    ready = ctx.df
-    status_col = status_column(ctx.out_dir.name)
+    ready = ctx.source_df
+    status_col = status_column(ctx.leaf)
     if not ctx.args.force and status_col in ready.columns:
         ready = ready[ready[status_col] != "OK"]
 
@@ -450,7 +450,7 @@ def build_hisbond_manifest(ctx: ManifestCtx[HisbondArgs]) -> list[tuple[str, ...
     n_inherited = 0
     first_centres_error = ""
     # Never ctx.lookup for --centers: see _ColumnAwareLookup for why that is unsafe.
-    centres_lookup = _ColumnAwareLookup(ctx.df, ctx.args.run_dir)
+    centres_lookup = _ColumnAwareLookup(ctx.source_df, ctx.args.run_dir)
     for name in ready.index:
         name = cast(str, name)
         raw = _resolve(ctx, name, column)
@@ -513,7 +513,7 @@ def build_hisbond_manifest(ctx: ManifestCtx[HisbondArgs]) -> list[tuple[str, ...
         print(
             f"hisbond: {n_no_structure}/{len(members)} design(s) could not resolve "
             f"{column}. Their tasks write 'error: could not resolve ...', but a row "
-            f"whose OWN {column} cell is blank is skipped by collect (filter_ready) "
+            f"whose OWN {column} cell is blank is skipped by collect (clean_ready) "
             f"and keeps an EMPTY hisbond_status -- compare non-empty statuses with "
             f"the row count."
         )
@@ -549,11 +549,7 @@ def build_hisbond_manifest(ctx: ManifestCtx[HisbondArgs]) -> list[tuple[str, ...
             f"gap."
         )
 
-    # Delete stale results only after every guard that can refuse this submit.
-    for name, _src, _centres, _depth, _expect, _err in members:
-        (ctx.out_dir / f"{name}.tsv").unlink(missing_ok=True)
-
-    tasks_dir = ctx.out_dir / "hisbond_tasks"
+    tasks_dir = ctx.submission_dir / "hisbond_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     per_task = ctx.args.designs_per_task
     manifest_rows: list[tuple[str, ...]] = []
