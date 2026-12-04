@@ -8,7 +8,7 @@ from .run_mkcomplex import add_run_mkcomplex_args, build_mkcomplex_manifest
 TOOL = Tool(
     name="mkcomplex",
     action="update",
-    description="Rebuild a design's multi-chain complex sequence around fixed chains.",
+    description="Assemble a multi-chain complex sequence around each design's own chain.",
     default_script=str(Path(__file__).parent / "mkcomplex.sh"),
     default_input_column="proteinmpnn_sequence",
     build_manifest_fn=build_mkcomplex_manifest,

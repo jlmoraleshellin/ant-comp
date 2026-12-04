@@ -1,8 +1,4 @@
-"""Modal image for mkcomplex (used by ``--executor modal``).
-
-The task script is bash plus one awk one-liner, so the image is bare slim Debian:
-nothing installed, no GPU (``gpus_per_task = 0``), built in seconds.
-"""
+"""Modal image for mkcomplex (``--executor modal``): the task is bash and awk, so bare Debian."""
 
 import modal
 

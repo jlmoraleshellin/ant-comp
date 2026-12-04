@@ -1,103 +1,100 @@
 ---
 name: mkcomplex
 description: >-
-  How do I make a predictor fold the whole binder-target complex instead of the binder alone? Rebuilds a design's multi-chain complex sequence by putting the fixed target chains back around a binder sequence (`--prepend`/`--append`, `--repeat` for homo-oligomeric targets, `--design-copies` for a homo-oligomeric DESIGN chain, `-C` at table width). Load before composing a mkcomplex run or any Boltz/AF3 run on a binder table. Trap: `proteinmpnn_sequence` is the binder monomer alone, and off a proteinmpnn table `-i` is mandatory or nothing is submitted.
+  How do I make a predictor fold the whole binder-target complex instead of the binder alone? Builds a `/`-separated complex sequence in `mkcomplex_sequence` by putting literal fixed chains (`--prepend`, `--append`) around each design's own sequence, with `--copies N` for a homo-oligomeric design chain. Load before composing a mkcomplex run or any Boltz or AF3 run on a binder table, and before reading `design_chain_index`. Traps are that the default `-i` is `proteinmpnn_sequence`, which is usually the wrong column (always pass `-i`), that identical chains are collapsed into one predictor entity, that the old `--prepend-seqs`, `--append-seqs`, `--repeat` and `--design-copies` flags are gone, and that a changed flag on a collected leaf needs a new `-l`.
 ---
 
 # mkcomplex
 
-**Custom tool** (`tools/mkcomplex/`, not bundled with prosapia). **`action: update`**: adds a new sequence column to the table it reads, in place; `-t` is required. Pure string work: no structure is read, no GPU, no dependencies beyond the standard library, so the whole per-design step lives in `mkcomplex.sh` (1 CPU, 1 GB; the builder sets `gpus_per_task = 0`, no `-g 0`). On vib `SAPIA_ACTIVATE_MKCOMPLEX` is optional (the script sources it only when set).
+**`action: update`**, `-t` required: it adds a sequence column to the table it reads, in place. Pure string work, no structure is read. CPU-only, the builder forces `gpus_per_task = 0` (no `-g 0`). Runs on local, slurm and Modal; the task is bash and awk (1 CPU, 1 GB, 10 min; the Modal image is bare Debian slim). The awk is portable: the tests pass with gawk, mawk and busybox awk each put first on `PATH` (checked 2026-11-06; the test file is not parametrised per awk, so repeat that after changing the script). The task script calls `sapia_activate_workspace`, so it needs no `[activation]` entry in `prosapia.toml` and no activation script; a local run just uses the submitting venv, and confirm on one design.
 
-## Why it exists: read this before any binder prediction
+## Premise
 
-**ProteinMPNN redesigns only the binder chain, so `proteinmpnn_sequence` holds the binder monomer alone.** Feeding that column to Boltz or AlphaFold3 folds the binder *in isolation*: confident-looking pLDDT for a monomer that was never the question and no interface at all. Nothing errors; the numbers answer a different question. mkcomplex writes a **new** sequence column that puts the fixed target chain(s) back around the design's own sequence in the `/`-separated chainbreak form predictors parse (chains sharing a sequence collapse into one homo-oligomer entity, distinct sequences become separate entities; see `prosapia.utils.chains`).
+A sequence designer redesigns only the binder chain, so a column such as `proteinmpnn_sequence` or `atomium_sequence` holds the binder monomer alone. Feeding it to Boltz or AF3 folds the binder in isolation: confident-looking monomer numbers and no interface, and nothing errors. mkcomplex writes a new column with the fixed target chains put back around the design's own sequence, in the `/` chain-break form the predictors parse. On a binder table it goes between the designer and the predictor, and the predictor's input is `mkcomplex_sequence`.
 
-**Rule: on a binder table, mkcomplex goes between the sequence designer and the predictor, and the predictor's input column is `mkcomplex_sequence`, never `proteinmpnn_sequence`.**
+The output is `--prepend` chains, then `--copies` copies of the design's chain, then `--append` chains, joined by `/`. The input cell must be ONE chain of the 20 standard uppercase letters (`ACDEFGHIKLMNPQRSTVWY`); anything else (`X`, lowercase, a `/`, an interior or whitespace-only cell) is an error row, not a pass-through. An empty or NA cell is not submitted at all (the framework only submits rows with a present input). Known `X` source: `trifuse_sequence` can contain `X` (its `one_letter` returns `X` for a residue gemmi does not tabulate), so count characters outside the alphabet in the input column before a run.
 
-## Invocation
+**Nothing checks the fixed sequences against any structure.** If the target was trimmed, pass the trimmed sequence yourself; a mismatch gives the predictor residues the reference does not have, later pairings shift, and the numbers look plausible.
+
+## Trust columns, read before using the row
+
+There is no alignment here, so the trust evidence is shape. On the first row check `mkcomplex_chain_lens` (the target lengths you pasted, then the design's length repeated `design_copies` times, then the appended lengths) and `design_chain_index`. A wrong `-i` column shows as a wrong design length in `chain_lens`.
+
+## The question, and which threshold belongs to it
+
+mkcomplex answers no scientific question and carries no threshold: it builds the predictor's input. The only bounds are structural (at most 26 chains, the 20-letter alphabet) plus the predictor's own size budget, which is a campaign property.
+
+## Invocation and flags
 
 ```bash
-sapia run mkcomplex <run_dir> --table table1 --prepend-seqs <target sequence> --repeat 2 -C 400
-sapia collect mkcomplex <run_dir> --table table1
+sapia run mkcomplex <run_dir> -t table1 -i atomium_sequence --prepend <target sequence>
+sapia run mkcomplex <run_dir> -t table1 -i <fused sequence column> --prepend T,T,T --copies 3 -C 400
+sapia collect mkcomplex <run_dir> -t table1
 ```
 
-**Off a proteinmpnn table, `-i/--input-column` is mandatory.** The default is `proteinmpnn_sequence`; on any other table that column does not exist, so **zero rows are ready**, the run prints `No designs to submit.` and queues nothing (on Modal `modal-shell --cmd` exits 0 regardless, so it reads as success). Pass the real column (`-i atomium_sequence`, `-i trifuse_sequence`, …) and check the submit line.
-
-| Flag | Default | Notes |
+| Flag | Default | Meaning |
 | --- | --- | --- |
-| `--input-column` | `proteinmpnn_sequence` | The design's own sequence; nothing else assumes this column |
-| `--prepend-seqs` | `""` | Literal fixed chain sequences placed **before** the design's |
-| `--prepend-fasta` | `""` | Same, from a FASTA on the runs volume (resolved into the task container's `/runs`) |
-| `--append-seqs` / `--append-fasta` | `""` | Same, placed **after** |
-| `--repeat` | `1` | N consecutive copies of **each** fixed chain, the way to build a homo-oligomeric target (`--prepend-seqs <protomer> --repeat 2` gives chains A,B). Never touches the design's own chain; with two distinct prepended sequences `--repeat 2` duplicates each consecutively, it does not tile the pair |
-| `--design-copies` | `1` | N consecutive copies of **the design's own** sequence (a homo-oligomeric *design* chain, different on every row); see below. `0` or negative is refused at submit |
-| `--separator` | `/` | Chainbreak character; `/` is what Boltz and AF3 parse |
-| `-C/--max-concurrent` | `40` (prosapia default) | **Raise it to the row count** (`-C 400`): one task is a second of string work, and the default throttle only chops a table into waves of scheduling overhead. At or above the number of ready rows it means a single wave |
+| `-i/--input-column` | **`proteinmpnn_sequence`, usually the WRONG column in a campaign (atomium, trifuse and other tables): always pass `-i`** | The design's own sequence. If the column is absent from the table the builder raises, naming it and the table's columns containing `seq`; if it exists but is the wrong one, nothing detects it. |
+| `--prepend` | `""` | Comma-separated literal chains placed before the design, in order. Whitespace around a chain is stripped. |
+| `--append` | `""` | The same, placed after the design. |
+| `--copies` | `1` | Consecutive copies of the row's own chain. |
+| `-C/--max-concurrent` | `40` (framework) | Each design is one task (one container on Modal) of a second of string work, so pass a larger value for a wide table (the tool's docstring gives `-C 400`); on Modal an over-large value queues against a plan cap shared with the group (not verified here). |
 
-**One source per side, never both:** `--prepend-seqs` *or* `--prepend-fasta`, not both; same for append.
+Refused at submit (nothing queued): a fixed chain outside the alphabet, including an empty element (`T,,T`) and a trailing comma (`T,`); `--copies < 1`; none of `--prepend`, `--append` or `--copies > 1` (it would only copy the column); more than 26 chains in total; a design cell containing an INTERIOR tab, newline or carriage return (the cell is stripped first, so a trailing newline from a FASTA-derived column is fine); a missing `-i` column.
 
-**Concurrency.** Cheapest step in a binder chain: do not throttle it. On Modal `-C` becomes `max_containers`, and an over-large value **degrades to queueing, it does not fail** (the plan cap is shared with the whole group: `NO_COLOR=1 modal container list` shows what else is live); on vib it is the array throttle.
+**Migration from the previous interface.** The old flags are now argparse errors.
 
-## `--design-copies`: repeating the design's OWN chain
+| Old | New |
+| --- | --- |
+| `--prepend-seqs X` | `--prepend X` |
+| `--append-seqs X` | `--append X` |
+| `--design-copies N` | `--copies N` |
+| `--repeat N` | list the chain N times: `--prepend T,T` |
+| `--prepend-fasta`, `--append-fasta`, `--separator` | removed: paste the sequences; the separator is always `/` |
 
-`--prepend-seqs`/`--append-seqs` are **one literal for the whole run** and `--repeat` multiplies those fixed chains only, so none can emit the design's own sequence more than once. `--design-copies N` emits N consecutive copies of *this row's* sequence (read per row from `--input-column`):
+**Re-run rule (user decision, 2026-11-06): changing any flag on an already-collected leaf needs a NEW `-l`, never `--force`.** Prosapia's `collect` answers a design from an OLDER submission when its task was killed in the newest one (the old row, status `OK`, old flags), and `--force` on `run` alone collects nothing. This gap is in prosapia's collect, shared by tools like boltz and usalign; the per-tool guard was deliberately dropped. After any re-run, check for `missing` rows and dead tasks yourself.
 
-```bash
-sapia run mkcomplex <run_dir> -t <table> -i <fused-sequence column> --prepend-seqs T,T,T --design-copies 3   # T/T/T/F/F/F
-```
+## Traps, each with its signature
 
-**The layout is always: prepend chains → the N design copies → append chains**, each `--repeat`/`--design-copies` block consecutive and the flags independent (`--repeat 2 --design-copies 2` with one prepended and one appended chain gives `P/P/F/F/A/A`). At the default (`1`) every existing column keeps its exact name, value and meaning.
-
-`design_chain_index` is the 0-based index of the **FIRST** design copy (`--design-copies 3` with three prepended chains gives `3`; the design occupies chains 3, 4, 5, letters D, E, F). `n_chains`, `chain_lens` and `total_len` all count the copies: `T/T/T/F/F/F` with `len(T)=152`, `len(F)=170` gives `n_chains 6`, `chain_lens 152,152,152,170,170,170`, `total_len 966`, `design_chain_index 3`.
-
-**What N>1 does to the one-chain consumers.** Several downstream tools are built around ONE binder chain; with N identical copies they still answer about **a single protomer**, a different question from the oligomer's:
-
-- `boltzconf` and `af3conf` `--binder-chains` require exactly one chain; their binder pLDDT, `chain(s)_ptm`, interface PAE and ipSAE describe that copy only.
-- `propka --binder-chains` cuts the named chains out together as the "free" state: name every protomer of a homo-oligomeric design (`A,B,C`) to compare the oligomer with itself alone; naming one gives a trimer-vs-monomer `dpka`, not the unbinding you probably mean.
-- `hisbond` uses one binder chain, so a histidine pointing at a **sister copy** is invisible unless you pass the sister chains (E, F in `T/T/T/F/F/F`) as target chains, which makes the sister interface the thing measured.
-- `cms` and `ifacegeom` take chain lists and can cover all N copies, but only if you list them: a list naming one copy silently reports one copy.
-
-Work out the chain letters from `design_chain_index` and `design_copies` before writing any of those flags.
-
-## Traps
-
-- **Chain order decides chain letters downstream.** Prepending puts the target first (chains A, B, …) and the binder last; anything that names chains afterwards (`ringfit --target-chains`, a pose RMSD, a per-chain BSA) must agree. Decide prepend vs append once.
-- **Identical chains are collapsed into ONE entity by the predictor.** The N design copies are identical strings by construction, so Boltz and AF3 read `F/F/F` as a single entity with **3 chain ids**, as they read `T/T/T`: you ask for a 3-copy homo-oligomer and the predictor imposes that symmetry. Three *different* chains are three different sequences, which `--design-copies` cannot express. *Signature of the misunderstanding:* `n_chains 6` in the table but two entities in the predictor's input spec or confidence JSON (`chain_pair_iptm` 2x2, not 6x6).
-- **`--design-copies` multiplies downstream cost superlinearly**: `T/T/T/F/F/F` at 152+170 is 966 residues, closer to nine times the single-copy job than three. Check `total_len` before launching Boltz/AF3. **Hard ceiling of 26 chains**: chains map positionally onto A–Z downstream (`select_chains` zips onto `string.ascii_uppercase` and truncates silently), so mkcomplex refuses a 27th with an error row.
-- **The target sequence must match the target structure you score against.** If the target was trimmed (a membrane belt deleted, say), hand mkcomplex the *trimmed* sequence: a mismatch is the classic off-by-N, the predictor models residues the reference does not have, every later pairing shifts, and the numbers look plausible and are wrong.
-- **A collect over a filtered run** reports `Collected N` for every row with the input column and stamps unselected rows `missing`; collect also re-serialises other columns (`3` to `3.0`).
-- **A submit-time raise** (e.g. `--design-copies 0`) queues nothing and leaves an empty leaf dir with a `.meta.json`; as an `update` tool it registers no phantom table (only `create` tools leave a `_registry.tsv` row with no `.tsv`).
+- **Identical chains collapse into ONE predictor entity** (per the tool's docstring; the predictors' own behaviour was not re-checked here). `--copies N` or `--prepend T,T` therefore asks for an N-chain homo-oligomer and the predictor imposes the symmetry; three DIFFERENT chains cannot be built from copies. Signature of the misunderstanding: `chain_lens` lists six chains but the predictor's input spec or confidence JSON has two entities.
+- **Chain order decides chain letters downstream.** Chains map positionally onto A-Z, so prepending puts the target first and the binder last (`design_chain_index` 3 is letter D); anything naming chains afterwards (`boltzconf` and `af3conf --binder-chains`, `ringfit --target-chains`, per-chain BSA) must agree. Decide prepend against append once. A 27th chain would be dropped silently by the predictors' letter mapping (builder comment, not verified in the predictors), hence the 26 cap.
+- **Cost grows faster than the copy count.** A 3-copy design of 170 residues beside three 152-residue targets is 966 residues; sum `chain_lens` before launching a predictor.
+- **One-binder-chain consumers describe a single protomer when `--copies > 1`.** `boltzconf` and `af3conf` take exactly one `--binder-chains` chain and `hisbond` exactly one `--binder-chain` (checked in each `--help`); `propka --binder-chains` takes a list, so name every protomer to compare the oligomer with itself alone. Work out the letters from `design_chain_index` and `design_copies` first.
+- **Tables made with the previous tool keep stale columns.** `mkcomplex_n_chains` and `mkcomplex_total_len` are no longer written, so nothing overwrites them (the framework's merge only updates the columns a collector emits); a `--force` re-run does not clear them. **A re-collect over a leaf whose TSVs have no `design_copies` marks OK rows `error: inconsistent tsv`.** Use a NEW `-l` instead of `--force`: new columns, the old ones kept for the record. A TSV from the previous tool that does carry `design_copies` still collects (the extra columns are ignored).
+- **Integer columns print as `1.0` in a real table once any row is NA**, so write `== 3`, never a string compare.
+- **A submit-time raise queues nothing**; the leaf dir and its `.meta.json` remain. A bad design cell is a per-row error and the array still exits 0.
 
 ## Columns collected (`mkcomplex_` prefix)
 
-- `sequence`: the full `/`-joined complex. **The predictor's input column.**
-- `n_chains`, `total_len`, `chain_lens`: shape of what was built; all three **count the design copies**.
-- `design_chain_index`: 0-based index of the design's own chain; with `--design-copies N` of the **FIRST** copy (the copies are `design_chain_index` … `design_chain_index + N − 1`).
-- `design_copies`: the N that run used; read with `design_chain_index` it lets a later reader reconstruct the layout from the table alone.
-- `status`: `OK` or `error: …`; every value column is NA on an error row, including `design_copies`.
+| Column | Meaning | Reading |
+| --- | --- | --- |
+| `_status` | `OK`, `error: ...` or `missing` | The only proof of success. Error texts: `error: invalid design sequence (...)`, `error: malformed manifest line` (the task script refuses a line with the wrong field count, `copies` not a positive integer without a leading zero, or `copies` above 26; the builder never emits these), `error: empty tsv`, `error: malformed tsv`, `error: inconsistent tsv`, `error: tsv has no status`. An `OK` TSV is demoted to `error: inconsistent tsv` (all four columns NA) unless the file ends with a newline (a task killed mid-write), `sequence` matches `[A-Z]+(/[A-Z]+)*`, `chain_lens` matches `[0-9]+(,[0-9]+)*`, the per-chain lengths of `sequence` equal `chain_lens`, `design_copies >= 1`, and `design_chain_index + design_copies` is at most the chain count. |
+| `_sequence` | The assembled `/`-separated complex | The predictor's input column. NA on error rows. |
+| `_chain_lens` | Per-chain lengths, comma-joined, in chain order | **Trust.** Counts every design copy. |
+| `_design_chain_index` | 0-based index of the FIRST design copy | **Trust.** With `--copies N` the design chains are `index` ... `index + design_copies - 1` (`TT/MKV/MKV/MKV` gives index 1, copies 3). Letter = `chr(ord('A') + index)` on a predictor that letters positionally. |
+| `_design_copies` | The `--copies` value used | **Trust.** NA on error rows and on rows collected from TSVs that lack it. |
 
-**`design_copies` is `NA`, never `1`, on rows collected from a run made before the flag existed** (the collector reads it from the per-design TSV and only the current `mkcomplex.sh` writes the column; an invented `1` would be indistinguishable from a recorded one). So `NA` means "old run *or* failed row": disambiguate with `mkcomplex_status`.
+Every value column is NA on an error row, never 0. The names match `collect_mkcomplex.py` (`sequence`, `chain_lens`, `design_chain_index`, `design_copies`); `n_chains` and `total_len` are gone, and `path` is not written.
 
-Check `n_chains`, `chain_lens` and `design_copies` on the first row before an expensive prediction. Filters:
+## Filter
 
-```bash
--f 'mkcomplex_design_copies == 3 and mkcomplex_status == "OK"'                 # rows built as a 3-copy design oligomer
--f 'mkcomplex_n_chains == 6 and mkcomplex_design_chain_index == 3'              # the exact T/T/T/F/F/F shape
--f 'mkcomplex_status == "OK" and mkcomplex_total_len < 1200'                    # inside the predictor budget
+```python
+def apply_filter(df):
+    ok = df[df["mkcomplex_status"] == "OK"]
+    total = ok["mkcomplex_chain_lens"].map(lambda s: sum(int(x) for x in s.split(",")))
+    # MAX_RES is the predictor budget, a campaign property: take it from the campaign log
+    return ok[(ok["mkcomplex_design_copies"] == 3) & (ok["mkcomplex_design_chain_index"] == 3) & (total < MAX_RES)]
 ```
 
-## Error rows, not plausible strings
+`-f` takes a path to a module defining `apply_filter(df)`, not an expression; `-w COL=VALUE` is the string-compare alternative.
 
-Each is an `error: …` status with **every value column empty (`NA`, never `0`)**; the task still exits 0, so the rest of the array collects.
+## Invariants a worker can check on a first real leaf
 
-| Input | Result |
-| --- | --- |
-| `--design-copies 0` or negative | Refused **at submit**; nothing queued |
-| Input sequence containing the separator | `error: input sequence already contains the separator` (it is already a multi-chain string) |
-| Non-uppercase / non-standard residue in a **fixed** chain | `error: invalid residue in fixed chain …` |
-| Non-uppercase / non-standard residue in the **design's own** sequence | `error: invalid residue in design sequence …` |
-| Empty / `NA` / `None` input sequence | `error: empty input sequence` |
-| An **empty element** of a non-empty fixed-chain list (interior `T,,T`, or a FASTA record with a header and no sequence) | `error: empty chain in the fixed-chain list`; a *trailing* comma (`T,`) is harmless, and giving a side no chains at all is fine |
-| More than 26 chains in total | `error: … exceeds the 26-chain ceiling` |
+Under a `verification` label, on every OK row. (1) **Independent recompute, from the table's `-i` column and the CLI flags only, never from the TSV:** `sequence.split('/') == PREPEND + [cell.strip()] * COPIES + APPEND` (PREPEND and APPEND the lists you passed, COPIES the `--copies` value, cell the row's own `-i` cell), `chain_lens` equals the lengths of those chains, `design_chain_index == len(PREPEND)` and `design_copies == COPIES`. (2) Total chains at most 26. (3) No stale `mkcomplex_n_chains` or `mkcomplex_total_len` remains in any collected table (a leaf made with the previous tool keeps them; see the trap above). (4) The collector's own consistency check (lengths agree with `chain_lens`, index and copies within the chain count) is partly a tautology, so do not count it as evidence. Break-it inputs that must give error rows with NA columns: a design cell with `X`, a lowercase one, and a whitespace-only one. Bad flags (`--copies 0`, a lowercase `--prepend`) must stop at submit.
 
-The design sequence is held to the same 20-uppercase-code alphabet (`ACDEFGHIKLMNPQRSTVWY`) as the fixed chains; older versions validated only the fixed chains and would copy a lowercase or `X` residue through (replicated N times by `--design-copies`). A previously-`OK` row containing `X` or lowercase now errors. **Known `X` source:** `trifuse_worker.one_letter()` can emit `X` for a residue gemmi does not tabulate, so a `trifuse_sequence` with `X` becomes an error row: count non-`ACDEFGHIKLMNPQRSTVWY` characters in the input column before a run rather than discovering a wave of error statuses.
+## What it is blind to
+
+- **Whether the fixed sequences match the structure you will score against**: no structure is read; `ringfit_seq_match_frac` compares design and reference residues where a reference structure is available (see the ringfit skill).
+- **Whether the design column is the right one**: any sequence in the alphabet passes; the length in `chain_lens` is the only tell.
+- **What the predictor does with the entities**: collapse, letters and the 26-chain letter limit are the predictor's behaviour, not checked here; see the `boltz` and `alphafold3` skills.
+- **Whether the complex is physically sensible**: a homo-oligomer request imposes symmetry without checking it can form.
