@@ -15,7 +15,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_RINGFIT
+sapia_activate_workspace
 
 # The interpreter defaults to `python` (made right by the activation hook, or already
 # on PATH — it must carry gemmi + numpy). Set PIPELINE_PYTHON to point straight at a
