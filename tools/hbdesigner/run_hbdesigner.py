@@ -58,7 +58,7 @@ TWO BACKENDS, TWO HBDESIGNERS -- the numbers are not automatically comparable.
   * Modal runs the RosettaCommons checkout pinned in ``modal_image.py``
     (``ed65fa05``), with gemmi, biotite and hydride in the image.
   * vib runs the lab's conda env ``hbdesigner_gpu`` (activation
-    ``SAPIA_ACTIVATE_HBDESIGNER``), which has the KUHLMAN-LAB checkout at
+    the ``hbdesigner`` entry under ``[activation]``), which has the KUHLMAN-LAB checkout at
     ``b21ae46c`` and NO gemmi, NO biotite and NO hydride. The worker therefore
     reads PDBs with Biopython there instead of gemmi (``pdb_parser`` says which).
 

@@ -21,7 +21,7 @@ default (L4 + 16 CPUs); packing is the CPU-parallel half.
 | | Modal | vib |
 | --- | --- | --- |
 | checkout | RosettaCommons/HBDesigner, commit `ed65fa053786394a33efcedd5624c80ffbfef12b` | **Kuhlman-Lab** checkout, commit `b21ae46c` |
-| how it is provided | baked into `modal_image.py` with its ~160 MB of weights — no Volume, nothing to install | the lab conda env `hbdesigner_gpu`, activation `$SAPIA_VIB_SHARED_ACTIVATION/hbdesigner.sh` (`SAPIA_ACTIVATE_HBDESIGNER`), Python 3.10 |
+| how it is provided | baked into `modal_image.py` with its ~160 MB of weights — no Volume, nothing to install | the lab conda env `hbdesigner_gpu`, activation: the shared `hbdesigner.sh`, named by the `hbdesigner` entry under `[activation]` in `prosapia.toml`, Python 3.10 |
 | gemmi / biotite / hydride | all present | **none of the three** |
 | the worker's PDB reader | gemmi | **Biopython** (`hbdesigner_pdb_parser` says which) |
 
@@ -335,9 +335,10 @@ def apply_filter(df):
     ]
 ```
 
-**Under `-l <label>` every column above becomes `hbdesigner_<label>_*`** — so a
-second variant in the same run_dir is filtered as
-`df["hbdesigner_hisrun_fold_sequence"]`, not `df["hbdesigner_fold_sequence"]`.
+**The columns above are the only names there are.** hbdesigner is a create tool, so it has
+no `-l/--dir-label` since the 2026-12-04 pin bump and its leaf is always `hbdesigner`. A second
+variant in the same run_dir is separated by `--table-label`, which forks the child table: the
+filter is still `df["hbdesigner_fold_sequence"]`, run against the other table.
 
 ```bash
 sapia run proteinmpnn <run_dir> -t table1 -i hbdesigner_path \
@@ -397,7 +398,7 @@ sapia run hisbond <run_dir> -t <child table> -i <predicted structure column> \
   as the binder it would pass on the wrong chain.
 - **`centre<k>` columns are in ascending index order**, the same order as the
   `;`-joined `centers` string, so `centre1` is the lowest-index histidine.
-- Then `propka --resnum-cols` off hisbond's `centre<k>_idx1` columns, as in the
+- Then `propka --resnums` (or `--auto-centres`) with hisbond's centre numbers, as in the
   `ph-switch` skill.
 
 The order for a grafted design is: `mkcomplex -i hbdesigner_fold_sequence` → a

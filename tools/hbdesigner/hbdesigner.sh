@@ -76,7 +76,7 @@ rm -rf "${OUT_DIR:?}/${NAME:?}"
 
 # Site-specific activation (required off Modal). Under Modal this is a no-op and
 # the image supplies run_hbdesigner, PyRosetta, torch and the baked model weights.
-sapia_activate SAPIA_ACTIVATE_HBDESIGNER
+sapia_activate
 
 # wandb is a hard import dependency (inference imports the training module, which
 # imports wandb at module level). Keep it from trying to reach the network from a
