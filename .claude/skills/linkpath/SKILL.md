@@ -295,7 +295,8 @@ supposed to be symmetric.
 - **A worker crash exits the task non-zero** (with fallback `error: worker crashed`
   TSVs); a *per-design* failure does not — the batch still exits 0 and the table
   carries the error.
-- **Not yet ported to vib.** There is no `SAPIA_ACTIVATE_LINKPATH` anywhere. On Modal
+- **Runs on vib with no setup.** The task script calls `sapia_activate_workspace`, so it
+  runs in the env `sapia` was submitted from (the workspace venv on vib, the image on Modal), so it needs **no `[activation]` entry in `prosapia.toml` and no activation script at all**. On Modal
   the image is `debian_slim + gemmi + numpy`, which builds in seconds.
 
 ## Are old `linker_path.py` numbers usable? Yes, as an upper bound
