@@ -236,27 +236,23 @@ may live in `rfdiffusion3_path`, `boltz_path` or `chainsel_path` and silently
 picking one would make the others a no-op. Omitting it is a named error at submit
 time.
 
-Use `-l/--dir-label` to run two architectures off one parent table without the
-leaves colliding, and `--table-label` to keep the two child tables apart.
+Use `--table-label` to run two architectures off one parent table without colliding.
 
-### The column prefix is the DIR-LABEL, not the tool name
+### `-l` is gone; the columns are always `rpxdock_*`
 
-**Measured, and it silently breaks every filter.** Columns are leaf-prefixed, and
-the leaf is `<tool>[_<dir_label>]`, not `<tool>`. So:
+**rpxdock is a create tool, and since the pin bump of 2026-12-04 create tools have no
+`-l/--dir-label`** — argparse rejects it. Each run mints its own child table and writes
+into `<child table>/rpxdock/`, so the leaf is always the bare tool name:
 
-| Run | Output dir | Columns |
-| --- | --- | --- |
-| `sapia run rpxdock …` | `<table>/rpxdock/` | `rpxdock_score`, `rpxdock_status`, … |
-| `sapia run rpxdock … -l verification` | `<table>/rpxdock_verification/` | `rpxdock_verification_score`, `rpxdock_verification_status`, … |
-| `sapia run rpxdock … -l c3` | `<table>/rpxdock_c3/` | `rpxdock_c3_score`, … |
+| Run | Child table | Output dir | Columns |
+| --- | --- | --- | --- |
+| `sapia run rpxdock … -t table1` | `table2` | `table2/rpxdock/` | `rpxdock_score`, `rpxdock_status`, … |
+| `sapia run rpxdock … -t table1 --table-label c3` | `table2_c3` | `table2_c3/rpxdock/` | `rpxdock_score`, `rpxdock_status`, … |
 
-A filter written against `rpxdock_score` on a labelled run **matches nothing and
-raises nothing** — `-f` just returns an empty frame and the next step submits zero
-tasks. Read the child table's header before writing a filter, and **collect with
-the same `-l` you ran with** or the collector writes a second, unlabelled leaf.
-
-Everything below is written with the bare `rpxdock_` prefix. On a labelled run,
-substitute `rpxdock_<label>_` throughout.
+**The two runs are separated by TABLE, not by column name.** Both child tables carry
+identically-named columns, so a filter never needs a label — but it does need to be
+pointed at the right table. Everything below uses the bare `rpxdock_` prefix, and that is
+now the only prefix there is.
 
 ---
 
@@ -287,7 +283,7 @@ Resource flags (`-c`, `--mem`, `-T`) override the image's `cpu 4 / 16G / 02:00:0
 
 ## The hscore Volume
 
-Modal Volume **`rpxdock-hscore`** (`SAPIA_MODAL_VOLUME_RPXDOCK_HSCORE` in `.env`),
+Modal Volume **`rpxdock-hscore`** (declared as `VOLUMES` in `modal_image.py`, renamable under `[modal.volumes]` in `prosapia.toml`),
 mounted at **`/rpxdock_files`**. Populated by hand; **never delete it**, nothing
 repopulates it. Three lowercase alias directories:
 
@@ -431,7 +427,7 @@ sapia run rpxdock <run_dir> -t table0 -i rfdiffusion3_path --architecture C2 \
 
 ---
 
-## Columns collected (prefix `rpxdock_`, or `rpxdock_<dir_label>_`)
+## Columns collected (prefix `rpxdock_`, always)
 
 **The dock**
 
@@ -476,9 +472,8 @@ of 0 is a real, bad value.
 **`-f` is a path to a module, not an expression** — see the trap below. Each of
 these is a `.py` file in the run_dir, passed as `-f <run_dir>/filters/<name>.py`.
 
-**These examples assume an UNLABELLED run.** With `-l verification` every name
-below becomes `rpxdock_verification_…`; see the prefix rule above. Writing them
-with a prefix the table does not have is a silent no-op.
+These names are the same on every rpxdock run, labelled or not: what `--table-label`
+changes is which child table you point `-t` at, never a column name.
 
 ```python
 # <run_dir>/filters/good_docks.py
@@ -530,13 +525,14 @@ def apply_filter(df):
 ```
 
 ```python
-# <run_dir>/filters/best_dock_labelled.py
-# the same filter on a run submitted with `-l verification`
+# <run_dir>/filters/best_dock.py
+# the same filter on a run submitted with `--table-label verification`: the column
+# names do not change, so run it against table2_verification instead of table2.
 def apply_filter(df):
     return df[
-        (df["rpxdock_verification_status"] == "OK")
-        & (df["rpxdock_verification_rank"] == 1)
-        & (df["rpxdock_verification_n_chains_in"] == 1)
+        (df["rpxdock_status"] == "OK")
+        & (df["rpxdock_rank"] == 1)
+        & (df["rpxdock_n_chains_in"] == 1)
     ]
 ```
 
@@ -828,7 +824,7 @@ There is no test suite in this workspace. What was run while building it, and wh
 to re-run after an edit:
 
 ```bash
-# discovery + flags (from the repo root, so PROSAPIA_TOOLS_DIR resolves to tools/)
+# discovery + flags (from the repo root, so prosapia.toml's tools_dir resolves to tools/)
 ./.venv/bin/sapia run rpxdock --help
 ./.venv/bin/sapia collect rpxdock --help
 

@@ -60,7 +60,7 @@ attribute 'pose_from_file'``, verified) -- see ``rpxdock_worker.py``, which is
 written around that.
 
 The motif tables ("hscore") are NOT baked in: they live on the ``rpxdock-hscore``
-Volume (``SAPIA_MODAL_VOLUME_RPXDOCK_HSCORE``) mounted at ``/rpxdock_files``, which
+Volume (``VOLUMES`` below) mounted at ``/rpxdock_files``, which
 is also RPXdock's own ``--hscore_data_dir`` default, so upstream defaults work
 untouched. The Volume holds three lowercase alias dirs: ``ilv_h`` (~365 MB, the
 tool default), ``ailv_h`` (~1.4 GB: 475 MB of ``.txz`` plus 923 MB of
@@ -71,8 +71,6 @@ untested), ``afilmv_ehl`` (~5.7 GB, SS-dependent).
 import base64
 
 import modal
-
-from prosapia.core.executors.modal import get_named_volume
 
 HSCORE_DIR = "/rpxdock_files"
 
@@ -206,9 +204,4 @@ def image() -> modal.Image:
     )
 
 
-def volumes() -> dict[str, modal.Volume]:
-    return {
-        HSCORE_DIR: get_named_volume(
-            "SAPIA_MODAL_VOLUME_RPXDOCK_HSCORE", "rpxdock-hscore"
-        )
-    }
+VOLUMES = {HSCORE_DIR: "rpxdock-hscore"}

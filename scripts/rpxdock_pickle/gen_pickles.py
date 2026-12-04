@@ -15,14 +15,17 @@ ALIAS = "afilmv_ehl"
 STAGING = f"{ROOT}/.pickle_staging_afilmv"
 
 if modal.is_local():
-    from dotenv import load_dotenv
-
     repo = Path(__file__).resolve().parents[2]
-    load_dotenv(repo / ".env")
     sys.path.insert(0, str(repo / "tools" / "rpxdock"))
     import modal_image as mi
 
-    _image, _vols = mi.image(), mi.volumes()
+    # modal_image declares VOLUMES = {mount: default name}; this helper does not read
+    # prosapia.toml, so it uses the default names rather than any [modal.volumes] rename.
+    _image = mi.image()
+    _vols = {
+        mount: modal.Volume.from_name(name, create_if_missing=True)
+        for mount, name in mi.VOLUMES.items()
+    }
 else:
     _image = modal.Image.debian_slim()  # placeholder; the container uses the image it was built with
     _vols = {ROOT: modal.Volume.from_name("rpxdock-hscore")}

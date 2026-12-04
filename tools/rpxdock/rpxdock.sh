@@ -19,7 +19,7 @@ source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put an interpreter carrying `rpxdock` (and its compiled extensions) on PATH.
-sapia_activate SAPIA_ACTIVATE_RPXDOCK
+sapia_activate
 
 # The interpreter defaults to `python` (made right by the activation hook, or
 # already on PATH — under Modal the image provides it). Set PIPELINE_PYTHON to
