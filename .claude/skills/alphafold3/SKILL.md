@@ -8,7 +8,7 @@ description: >-
 
 AlphaFold3 structure prediction over the sequences in a table. **`action: update`** — annotates the table it ran against, never mints a child. `-t/--table` is required. Default input column is `proteinmpnn_sequence` (a `/`-chainbreak sequence); override with `-i`.
 
-Runs on both executors: Modal (own image, built from source) and vib (`SAPIA_ACTIVATE_ALPHAFOLD3` points at the lab's shared `alphafold3.sh`; `$AF3_DATABASE` is bound into the container).
+Runs on both executors: Modal (own image, built from source) and vib (the `[activation]` entry `alphafold3 = "…/alphafold3.sh"` in `prosapia.toml` points at the lab's shared script; `$AF3_DATABASE` is bound into the container).
 
 ## Premise, and when its numbers mean nothing
 
@@ -80,7 +80,7 @@ Resources default to A100-80GB (Modal), 24 CPU, 64 G, 4 h; a 500-residue complex
 | `--paired-msa-file CHAINS=PATH` | unset | Repeatable. Requires `--msa-file` for the same chains; swaps their `pairedMsa` for `pairedMsaPath`. |
 | `--templates-json FILE` | unset | Per-chain template entries. Keys use the mini-language (`"A:C"`). Every chain named must already have an MSA policy. |
 
-**The no-flag default is wrong for a database-free setup, deliberately.** With no MSA flag AF3 searches everything and needs the genetic databases on disk. The default is preserved so existing runs do not change behaviour; it is not what you want on Modal unless `SAPIA_MODAL_VOLUME_AF3_DB` is populated.
+**The no-flag default is wrong for a database-free setup, deliberately.** With no MSA flag AF3 searches everything and needs the genetic databases on disk. The default is preserved so existing runs do not change behaviour; it is not what you want on Modal unless the `sapia-af3-db` Volume (renamable under `[modal.volumes]` in `prosapia.toml`) is populated.
 
 `--templates-json` takes AF3's own schema:
 
@@ -104,7 +104,7 @@ The manifest records, **per shard**, whether every protein entity in every JSON 
 - **The decision is per shard, and all-or-nothing inside one.** One under-specified design poisons its whole shard (`--shard-size`, default 10) and leaves the rest of the run alone. A mixed table therefore gives a *mixed* outcome, which is the confusing case: on Modal the affected shards die and their designs collect as `missing`, which reads like "those designs failed" rather than "those designs had a chain nobody named".
 - **Being specified is a property of the design, not of the flags.** It comes from that design's own chain map, so rows whose input column has a different number of `/` segments fall on different sides of it. That is how a table ends up mixed in the first place — check the `/` count across the column, not just on the first row.
 - **A partly-specified run is NOT refused at submit.** Name three chains of a four-chain complex and the run goes out with the pipeline ON. **Count the chains in your flags against the `/` count in the input column before you submit** — nothing else will.
-- **On Modal the affected shards fail loudly**: with no `SAPIA_MODAL_VOLUME_AF3_DB`, each dies at startup on `FileNotFoundError`, before any GPU work. Cheap, but it is dead containers rather than a submit-time error, and the surviving shards still collect `OK`, so the run looks partially successful.
+- **On Modal the affected shards fail loudly**: with an empty `sapia-af3-db` Volume, each dies at startup on `FileNotFoundError`, before any GPU work. Cheap, but it is dead containers rather than a submit-time error, and the surviving shards still collect `OK`, so the run looks partially successful.
 - **On vib/SLURM it does not fail at all.** `$AF3_DATABASE` is there, so AF3 happily searches an alignment for the chain you meant to leave empty and the design collects as `OK`. That is the expensive case, and it is now undetectable from the table — only `af3_inputs/<design>.json` shows it.
 - The task script passes the manifest's field through verbatim (no whitelist).
 
