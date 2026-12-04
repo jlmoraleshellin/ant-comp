@@ -3,7 +3,9 @@
 Collect epitope results into the table.
 
 Reads the per-design <name>.tsv files that epitope_worker.py wrote under
-<run_dir>/<table>/epitope[_<label>]/ and merges them back as <prefix>_status /
+<run_dir>/<table>/epitope[_<label>]/.submissions/<NN>/ (newest submission that lists a
+design in its epitope_tasks/ answers for it; a leaf from before submission dirs is read
+as the oldest one) and merges them back as <prefix>_status /
 <prefix>_path (the per-target-residue TSV: chain, resnum, resname, n_contacts,
 min_dist, is_hotspot -- EVERY target residue, contacted or not) plus one
 <prefix>_<field> column per metric:
@@ -134,10 +136,14 @@ Usage:
 """
 
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from prosapia.core import CollectCtx, CollectEach, Collected, DesignCtx
+from prosapia.core.naming import submission_dirs
+
+TASKS_DIRNAME = "epitope_tasks"
 
 # Bare column names; the driver leaf-prefixes them (epitope_<name>).
 #
@@ -223,15 +229,48 @@ def _fields(row: pd.Series) -> dict[str, Any]:
     return data
 
 
+def _submitted(sub: Path) -> set[str]:
+    """The design names a submission's task files list (first field of each line)."""
+    tasks_dir = sub / TASKS_DIRNAME
+    if not tasks_dir.is_dir():
+        if any(sub.glob("*.tsv")):
+            raise RuntimeError(
+                f"submission {sub} holds per-design TSVs but no {TASKS_DIRNAME}/: the "
+                f"designs it ran are unknown, so a killed one would collect an older "
+                f"submission's result. Restore {TASKS_DIRNAME}/ or move the submission aside."
+            )
+        return set()
+    names: set[str] = set()
+    for task_file in tasks_dir.glob("task_*.tsv"):
+        for line in task_file.read_text().splitlines():
+            if line.strip():
+                names.add(line.split("\t", 1)[0])
+    return names
+
+
 def collect_epitope(ctx: CollectCtx) -> CollectEach:
     """Per-design epitope collector. Variants -- the designed backbone and its
     prediction, or two different epitopes scored on one table -- are distinguished
     via --dir-label, matching the output dir."""
 
+    oldest = ctx.out_dir == submission_dirs(ctx.leaf_dir)[-1]
+    flat = ctx.out_dir == ctx.leaf_dir
+    submitted = set() if flat else _submitted(ctx.out_dir)
+    # The driver stops reading flat TSVs once .submissions exists; they predate every submission.
+    legacy = ctx.leaf_dir if oldest and not flat else None
+
+    def _tsv(name: str) -> Path | None:
+        for base in (ctx.out_dir, None if name in submitted else legacy):
+            if base is not None and (path := base / f"{name}.tsv").is_file():
+                return path
+        return None
+
     def one(d: DesignCtx) -> Iterable[Collected]:
-        tsv_path = ctx.out_dir / f"{d.name}.tsv"
-        if not tsv_path.is_file():
-            yield Collected(status="missing", path="", data=_empty())
+        tsv_path = _tsv(d.name)
+        if tsv_path is None:
+            # Silence hands the design to an older submission; a listed one answers here.
+            if oldest or d.name in submitted:
+                yield Collected(status="missing", path="", data=_empty())
             return
 
         result_df = pd.read_csv(

@@ -562,5 +562,5 @@ collected table showing `1.0` / `0.0` / `error:` on the three designs.
 **Not yet run on Modal.** The image is `debian_slim + gemmi + numpy` and builds in seconds,
 but treat the first `-e modal` run as a shakedown: score 2 designs and read
 `epitope_status`, `epitope_hotspot_resnames` and `epitope_n_hotspots` before scaling.
-**Not available on vib** — it would need a `SAPIA_ACTIVATE_EPITOPE` entry providing a
-Python with gemmi + numpy.
+**Runs on vib too, with no setup**: the task script calls `sapia_activate_workspace`, so it
+runs in the env `sapia` was submitted from (the workspace venv on vib, the image on Modal), so it needs **no `[activation]` entry in `prosapia.toml` and no activation script at all** — the workspace venv already has gemmi and numpy.

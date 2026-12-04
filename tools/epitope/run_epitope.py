@@ -48,7 +48,7 @@ THE STRUCTURE COLUMN IS RESOLVED UP THE LINEAGE. The commonest invocation runs
 epitope on a CHILD table (the sequence-design generation) with
 ``-i rfdiffusion3_path``, which lives in the PARENT. ``core/base_run.py`` hands an
 update tool a plain ``read_frame(table)`` -- **not** ``join_lineage()`` -- so that
-column is simply not in the frame; and ``filter_ready`` is defensive, leaving the
+column is simply not in the frame; and ``clean_ready`` is defensive, leaving the
 frame unchanged when the input column is missing rather than emptying it. So the
 rows arrive "ready" with nothing to read. The builder therefore resolves each path
 with ``ctx.lookup`` (row first, then up ``parent_name``/``parent_table``), exactly
@@ -214,13 +214,13 @@ def _resolve(ctx: ManifestCtx[EpitopeArgs], name: str, column: str) -> str | Non
     The lineage half is required, not a nicety: ``core/base_run.py`` hands an update
     tool a PLAIN ``read_frame(table)`` (no ``join_lineage``), so a child table
     produced by a sequence designer does not carry the parent's
-    ``rfdiffusion3_path``. And ``filter_ready`` is defensive -- a missing input
+    ``rfdiffusion3_path``. And ``clean_ready`` is defensive -- a missing input
     column leaves the frame unchanged rather than emptying it -- so without this the
     rows arrive "ready" and then have nothing to read. Same precedent as
     ``usalign --col-b``.
     """
-    if column in ctx.df.columns and name in ctx.df.index:
-        if (own := _clean(ctx.df.at[name, column])) is not None:
+    if column in ctx.source_df.columns and name in ctx.source_df.index:
+        if (own := _clean(ctx.source_df.at[name, column])) is not None:
             return own
     return _clean(ctx.lookup(name, column))
 
@@ -340,10 +340,10 @@ def build_epitope_manifest(ctx: ManifestCtx[EpitopeArgs]) -> list[tuple[str, ...
 
     # No honest default input column (see module docstring): refuse loudly rather
     # than submit against a column that resolves nowhere. Note the column does NOT
-    # have to be in ctx.df -- see _resolve below.
+    # have to be in ctx.source_df -- see _resolve below.
     column = ctx.args.input_column
     if column == NO_DEFAULT_COLUMN:
-        available = ", ".join(str(c) for c in ctx.df.columns if str(c).endswith("_path"))
+        available = ", ".join(str(c) for c in ctx.source_df.columns if str(c).endswith("_path"))
         raise ValueError(
             f"epitope has no default input column: pass -i/--input-column with the "
             f"structure column holding the binder/target COMPLEX. Structure columns "
@@ -357,15 +357,15 @@ def build_epitope_manifest(ctx: ManifestCtx[EpitopeArgs]) -> list[tuple[str, ...
 
     target_set = set(target)
 
-    # NOT ctx.ready. ctx.ready runs filter_ready(df, input_column), which DROPS any
+    # NOT ctx.ready. ctx.ready runs clean_ready(df, input_column), which DROPS any
     # row whose input cell is null or blank -- so a design whose structure lives on
     # a parent (the column is absent here) or whose cell is empty would vanish from
     # the manifest and the run would silently be smaller than the table. Every row
     # is a candidate instead, and one that resolves nowhere becomes an ERROR ROW in
     # the table rather than an absence. The resume skip below is the only filter,
     # and it is copied verbatim from ManifestCtx.ready so --force behaves the same.
-    ready = ctx.df
-    status_col = status_column(ctx.out_dir.name)
+    ready = ctx.source_df
+    status_col = status_column(ctx.leaf)
     if not ctx.args.force and status_col in ready.columns:
         ready = ready[ready[status_col] != "OK"]
 
@@ -443,7 +443,7 @@ def build_epitope_manifest(ctx: ManifestCtx[EpitopeArgs]) -> list[tuple[str, ...
     # One sub-manifest per task, and a top-level row per task pointing at it. The
     # hotspot list rides per DESIGN (not per task) so {expr} can differ per row,
     # and so the sub-manifest records exactly which residues were scored.
-    tasks_dir = ctx.out_dir / "epitope_tasks"
+    tasks_dir = ctx.submission_dir / "epitope_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     per_task = ctx.args.designs_per_task
     manifest_rows: list[tuple[str, ...]] = []

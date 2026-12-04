@@ -20,7 +20,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_EPITOPE
+sapia_activate_workspace
 
 PY=${PIPELINE_PYTHON:-python}
 
