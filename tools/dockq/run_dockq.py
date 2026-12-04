@@ -69,10 +69,10 @@ def _clean(value: object) -> str | None:
 def _resolve(ctx: ManifestCtx[DockQArgs], name: str, column: str) -> str | None:
     """The row's own cell if this table HAS ``column`` (blank -> None, never an
     ancestor's value); otherwise the nearest ancestor's (the hisbond rule)."""
-    if column in ctx.df.columns:
-        if name not in ctx.df.index:
+    if column in ctx.source_df.columns:
+        if name not in ctx.source_df.index:
             return None
-        return _clean(ctx.df.at[name, column])
+        return _clean(ctx.source_df.at[name, column])
     return _clean(ctx.lookup(name, column))
 
 
@@ -207,7 +207,7 @@ def build_dockq_manifest(ctx: ManifestCtx[DockQArgs]) -> list[tuple[str, ...]]:
 
     column = ctx.args.input_column
     if column == NO_DEFAULT_COLUMN:
-        available = ", ".join(str(c) for c in ctx.df.columns if str(c).endswith("_path"))
+        available = ", ".join(str(c) for c in ctx.source_df.columns if str(c).endswith("_path"))
         raise ValueError(
             f"dockq has no default input column: pass -i/--input-column with the MODEL "
             f"complex column (e.g. boltz_cof_path). Structure columns in table "
@@ -225,8 +225,8 @@ def build_dockq_manifest(ctx: ManifestCtx[DockQArgs]) -> list[tuple[str, ...]]:
 
     # NOT ctx.ready (it drops rows with a blank input cell; those must become error
     # rows). The resume skip is copied from ManifestCtx.ready so --force matches.
-    ready = ctx.df
-    status_col = status_column(ctx.out_dir.name)
+    ready = ctx.source_df
+    status_col = status_column(ctx.leaf)
     if not ctx.args.force and status_col in ready.columns:
         ready = ready[ready[status_col] != "OK"]
 
@@ -271,11 +271,7 @@ def build_dockq_manifest(ctx: ManifestCtx[DockQArgs]) -> list[tuple[str, ...]]:
         f"{column} cell is blank is skipped by collect and keeps an EMPTY status."
     )
 
-    # Stale per-design results go only after every refusal above.
-    for name, _m, _r in members:
-        (ctx.out_dir / f"{name}.tsv").unlink(missing_ok=True)
-
-    tasks_dir = ctx.out_dir / "dockq_tasks"
+    tasks_dir = ctx.submission_dir / "dockq_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     per_task = ctx.args.designs_per_task
     rows: list[tuple[str, ...]] = []
