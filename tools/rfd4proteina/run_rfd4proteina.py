@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Submit RFD4-Proteina (`rfd4-generate`) tasks from a condition spec; see the skill.
+"""Submit RFD4-Proteina (`rfd4-generate`) tasks from a condition spec.
 
 Targets the prosapia dev API at 08b84ba: ``ManifestCtx`` carries ``source_df`` /
 ``submission_dir`` / ``leaf``, and every submit writes into its own

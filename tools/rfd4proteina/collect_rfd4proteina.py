@@ -352,7 +352,7 @@ def _read_generated(cif: Path) -> dict[str, Any]:
             data[f"seg{k}_end"] = end
     else:
         # Zero or several designed chains: there is no single binder sequence to hand
-        # to mkcomplex, and picking one would be worse than saying nothing.
+        # to seqjoin, and picking one would be worse than saying nothing.
         data["designed_length"] = pd.NA
         data["designed_sequence"] = pd.NA
         data["designed_generated"] = pd.NA
@@ -462,34 +462,14 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
     # A root run iterates the task groups it recorded; a child run iterates the PARENT
     # table's rows, each of which lives inside whichever shard task ran it.
     mode = str(meta.get("mode") or ("root" if ctx.parent_table is None else "child"))
-    unit_word = "row" if mode == "child" else "task"
     submission = ctx.out_dir.name if ctx.out_dir != ctx.leaf_dir else "flat leaf"
 
-    print(
-        f"Collecting RFD4-Proteina designs (submission {submission}, {mode} run) from "
-        f"{tasks_root}"
-    )
-    if not tasks_root.is_dir():
-        print(f"  WARNING: {tasks_root} does not exist - nothing to collect")
+    # The only narration worth a line: a submission that cannot produce a row at all.
+    # Every design then falls through to an older submission, or is left alone.
     if not tasks:
-        print(
-            f"  WARNING: submission {submission} records no per-task metadata "
-            f"({SUBMISSION_META_NAME} absent or empty). Nothing is collected FROM IT: "
-            "every design falls through to an older submission, or is left alone. If "
-            "this is the newest submission and it really ran, its sidecar was lost."
-        )
-    if mode == "child" and not rows_meta:
-        print(
-            f"  WARNING: submission {submission} is a child run but records no per-row "
-            "metadata, so no row can be matched to a task. Every ready row is reported "
-            "on the SKIPPED line and THIS SUBMISSION WILL PRODUCE NO ROWS AT ALL -- it "
-            "will not mark anything missing or failed."
-        )
-
-    tally = {"expected": 0, "found": 0, "ok": 0, "error": 0, "empty_units": 0}
-    per_task: dict[str, dict[str, int]] = {}
-    not_submitted: list[str] = []
-    units = [str(n) for n in ctx.ready.index]
+        print(f"submission {submission}: no per-task metadata ({SUBMISSION_META_NAME}); nothing collected from it")
+    elif mode == "child" and not rows_meta:
+        print(f"submission {submission}: child run with no per-row metadata; nothing collected from it")
 
     def locate(name: str) -> tuple[dict, list[Path], list[Path]]:
         if mode == "child":
@@ -578,50 +558,14 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
         # a submission dir without one ran nothing this collector can attribute.
         return ctx.out_dir == ctx.leaf_dir
 
-    def print_totals() -> None:
-        for group in sorted(per_task):
-            slot = per_task[group]
-            flag = "" if slot["found"] == slot["expected"] else "   <-- MISMATCH"
-            print(
-                f"TASK {group}: {slot['found']} generated cif(s) against "
-                f"{slot['expected']} expected{flag}"
-            )
-        submitted = len(units) - len(not_submitted)
-        print(
-            f"TOTAL (submission {submission}, {mode}): {tally['found']} generated cif(s) "
-            f"found against {tally['expected']} expected across {submitted} submitted "
-            f"{unit_word}(s); {tally['ok']} OK row(s), {tally['error']} error "
-            f"row(s), {tally['empty_units']} {unit_word}(s) produced nothing"
-        )
-        if not_submitted:
-            preview = ", ".join(not_submitted[:5])
-            more = " ..." if len(not_submitted) > 5 else ""
-            print(
-                f"SKIPPED: {len(not_submitted)} of {len(units)} ready "
-                f"{unit_word}(s) are not in submission {submission}'s sidecar and were "
-                f"not collected here ({preview}{more}). That is expected when the run "
-                "used -f/--filter or -w/--where, or when another submission ran them -- "
-                "the driver consults the older submissions for those. It is NOT a "
-                "failure and mints no rows."
-            )
-
     def one(d: DesignCtx) -> Iterable[Collected]:
         if not was_submitted(str(d.name)):
-            not_submitted.append(str(d.name))
             return
 
         unit, cifs, zsts = locate(d.name)
         expected = unit.get("n_replicates_task")
-        n_expected = int(expected) if isinstance(expected, int) else 0
-        tally["expected"] += n_expected
-        tally["found"] += len(cifs)
-        slot = per_task.setdefault(str(unit.get("group", d.name)), {"expected": 0, "found": 0})
-        slot["expected"] += n_expected
-        slot["found"] += len(cifs)
 
         if not cifs:
-            tally["empty_units"] += 1
-            tally["error"] += 1
             note = "" if not zsts else f" ({len(zsts)} compressed .cif.zst present instead)"
             print(f"{d.name}: ERROR - expected {expected} generated cif(s), found 0{note}")
             yield Collected(
@@ -633,30 +577,7 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
             return
 
         for cif in cifs:
-            collected, is_error = design_row(cif, str(d.name))
-            tally["error" if is_error else "ok"] += 1
+            collected, _ = design_row(cif, str(d.name))
             yield collected
 
-        print(
-            f"{d.name}: {len(cifs)} design(s) collected for this {unit_word}, expected "
-            f"{expected} ({'match' if expected == len(cifs) else 'MISMATCH'})"
-        )
-
-    # The driver gives no end-of-submission signal, so the last design this submission
-    # answers for prints its summary. "Last" is the last ready name the sidecar lists,
-    # not the last ready name: the driver skips designs a NEWER submission already
-    # answered, so keying on the table's last row would silently drop the summary.
-    answered = [n for n in units if was_submitted(n)]
-    last_answered = answered[-1] if answered else (units[-1] if units else None)
-    if not answered:
-        print(
-            f"  submission {submission} lists none of the {len(units)} ready "
-            f"{unit_word}(s); nothing is collected from it."
-        )
-
-    def each(d: DesignCtx) -> Iterable[Collected]:
-        yield from one(d)
-        if last_answered is not None and str(d.name) == last_answered:
-            print_totals()
-
-    return each
+    return one
