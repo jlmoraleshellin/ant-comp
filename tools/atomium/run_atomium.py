@@ -138,7 +138,7 @@ def _resolve_chains(args: AtomiumArgs, pdb_src: Path) -> str:
     return " ".join(names[:order])
 
 
-def _write_bias_jsonl(spec: str, out_dir: Path) -> str:
+def _write_bias_jsonl(spec: str, submission_dir: Path) -> str:
     """Write the global AA-bias jsonl from an ``AA:bias`` spec; return its path."""
     spec = spec.strip()
     if not spec:
@@ -155,7 +155,7 @@ def _write_bias_jsonl(spec: str, out_dir: Path) -> str:
             bias[aa] = float(value)
         except ValueError:
             raise ValueError(f"--bias-aa: bias for {aa!r} is not a number: {value!r}")
-    bias_path = out_dir / "bias_AA.jsonl"
+    bias_path = submission_dir / "bias_AA.jsonl"
     with open(bias_path, "w") as f:
         f.write(json.dumps(bias) + "\n")
     return str(bias_path)
@@ -215,7 +215,7 @@ def build_atomium_manifest(ctx: ManifestCtx[AtomiumArgs]) -> list[tuple[str, ...
     ready = ctx.ready
 
     # Run-wide pieces (all structure-independent): argv tail and the bias jsonl.
-    bias_path = _write_bias_jsonl(ctx.args.bias_aa, ctx.out_dir)
+    bias_path = _write_bias_jsonl(ctx.args.bias_aa, ctx.submission_dir)
     atomium_extra = _atomium_extra(ctx.args, bias_path)
 
     # Guardrails, all cheap and all before submission.
@@ -273,14 +273,14 @@ def build_atomium_manifest(ctx: ManifestCtx[AtomiumArgs]) -> list[tuple[str, ...
     tasks = _pack_subgroups(chunks, x)
 
     # One grp_<g>/ dir per subgroup, one sub-manifest per task, one row per task.
-    tasks_dir = ctx.out_dir / "atomium_tasks"
+    tasks_dir = ctx.submission_dir / "atomium_tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     manifest_rows: list[tuple[str, ...]] = []
     gid = 0
     for t, subgroups in enumerate(tasks):
         sub_rows: list[tuple[str, ...]] = []
         for (chains_sig, fixed_pl, tie_mode, tied_pl), members in subgroups:
-            grp_dir = ctx.out_dir / f"grp_{gid}"
+            grp_dir = ctx.submission_dir / f"grp_{gid}"
             inputs_dir = grp_dir / "inputs"
             inputs_dir.mkdir(parents=True, exist_ok=True)
             for name, pdb_src in members:

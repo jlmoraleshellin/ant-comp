@@ -13,7 +13,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site activation (required off Modal; a no-op there, the image supplies $ATOMIUM).
-sapia_activate SAPIA_ACTIVATE_ATOMIUM
+sapia_activate
 
 ATOMIUM_PYTHON=${ATOMIUM_PYTHON:-python}
 : "${ATOMIUM:?ATOMIUM must point at the AtomiUM checkout (the image sets it on Modal; the activation script elsewhere)}"
