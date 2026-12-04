@@ -1,21 +1,24 @@
 ---
 name: pyrosetta
 description: >-
-  How does a structure score under the Rosetta energy function after a FastRelax, and for a binder/target complex how strong and well packed is the interface? PyRosetta scoring on Modal and vib. Load before composing a pyrosetta run or reading any `if_*` number. A project-local FORK in `tools/pyrosetta/` shadows the bundled tool. Traps: the `--interface` spec must be explicit and is checked against the pose, the interface step runs AFTER the relax, the choice of structure column matters, and failures exit 0.
+  How does a structure score under the Rosetta energy function after a FastRelax, and for a binder/target complex how strong and well packed is the interface? PyRosetta scoring on Modal and vib. Load before composing a pyrosetta run or reading any `if_*` number. Runs the BUNDLED tool (the former project-local fork is gone). Traps: the `--interface` spec is NOT validated against the pose and `auto` silently picks `A_BCD` on a multi-chain complex, the interface step runs AFTER the relax, there is no `if_partners` column recording what was measured, the choice of structure column matters, and failures exit 0.
 ---
 
 # pyrosetta
 
-Scores one structure per design with [PyRosetta](https://www.pyrosetta.org/) (ref2015 by default), after an optional FastRelax, and writes Rosetta energy metrics as columns. **`action: update`**, annotating the table it reads in place; **`-t` is required**. CPU only: the builder forces `gpus_per_task = 0`, so `-g 0` is not needed. Runs on both executors: on vib PyRosetta 2025.37 (py3.13, conda env `pyrosetta`) is activated by `$SAPIA_VIB_SHARED_ACTIVATION/pyrosetta.sh` via `SAPIA_ACTIVATE_PYROSETTA` in `.env`. Source: **`tools/pyrosetta/`** (the fork below, which is what runs); the bundled original is `prosapia/tools/pyrosetta/` in the installed package. `sapia run pyrosetta --help` is authoritative for flags; the run loop is in `running-a-step`.
+Scores one structure per design with [PyRosetta](https://www.pyrosetta.org/) (ref2015 by default), after an optional FastRelax, and writes Rosetta energy metrics as columns. **`action: update`**, annotating the table it reads in place; **`-t` is required**. CPU only: the builder forces `gpus_per_task = 0`, so `-g 0` is not needed. Runs on both executors: on vib PyRosetta 2025.37 (py3.13, conda env `pyrosetta`) is activated by the lab's shared `pyrosetta.sh`, named by the `pyrosetta` entry under `[activation]` in `prosapia.toml`. Source: the **bundled** `prosapia/tools/pyrosetta/` in the installed package — there is no project-local fork. `sapia run pyrosetta --help` is authoritative for flags; the run loop is in `running-a-step`.
 
-## A project-local FORK shadows the bundled tool
+## The fork is gone, and three of its guards went with it
 
-`tools/pyrosetta/` is a fork of the bundled tool and **wins on tool discovery** (same `Tool.name`, so columns and output leaf are unchanged: `pyrosetta_*`, `<table>/pyrosetta/`). It exists because the bundled `interface_metrics` goes through `rosetta.core.pose.DockingPartners`, which **does not exist** in PyRosetta 2025.37 (the vib conda build): every `--interface` run raised `module 'pyrosetta.rosetta.core.pose' has no attribute 'DockingPartners'` after the relax had already run. One functional change plus three guards, all in `interface_metrics` / `_interface_spec`; relax, `score_metrics`, the columns and error-as-data behaviour are the bundled ones.
+`tools/pyrosetta/` used to shadow the bundled tool because the bundled `interface_metrics` went through `rosetta.core.pose.DockingPartners`, which does not exist in PyRosetta 2025.37 (the vib conda build). **That compatibility fix is now upstream** and in a better form: the bundled worker branches on `hasattr(rosetta.core.pose, "DockingPartners")`, so it runs on both the 2025.37 and the 2026.39 builds. The fork no longer exists and nothing shadows the bundled tool.
 
-- **The analyzer is built from the dock-chains STRING**, `InterfaceAnalyzerMover("<chains>_<chains>")`.
-- **`--interface auto` is refused for more than two chains** (it meant `A_BCD` on a four-chain complex: a believable number for an interface nobody asked for).
-- **An explicit spec is validated against the pose**: exactly one underscore, both sides non-empty, no repeated letter, every letter a chain that exists in the structure, and the two sides together covering **every** chain of it. Otherwise the task raises naming the offending chains.
-- **`pyrosetta_if_partners`** records the spec that produced the numbers.
+**The fork's other three changes were NOT taken upstream.** The bundled tool you now run does not have them, so these are live traps rather than guarantees:
+
+- **`--interface auto` is NOT refused for more than two chains.** Bundled `_interface_spec` resolves `auto` to `<first chain>_<the rest>` for any pose with >= 2 chains, so a four-chain complex silently measures `A_BCD` — a believable number for an interface nobody asked for. **Always pass an explicit spec.**
+- **An explicit spec is NOT validated against the pose.** There is no check for one underscore, non-empty sides, repeated letters, letters naming chains that exist, or the two sides covering every chain. A wrong spec reaches InterfaceAnalyzer directly: it may raise (an `error:` row) or it may just measure something else.
+- **There is no `pyrosetta_if_partners` column.** The worker's `interface_metrics` returns only the eight `if_*` values, and the collector writes whatever the TSV holds, so nothing in the table records which interface the numbers describe. **Separate interface specs with `-l` so the label carries that fact**, and note the spec in the campaign log.
+
+These three are worth contributing upstream: the guards are generic safety, not campaign lore.
 
 ## Premise, and when its numbers are meaningless
 
@@ -62,8 +65,9 @@ Resources: **1 CPU, 4 GiB, 1 h timeout, no GPU** (the `.sh` matches); Rosetta is
 - **A failed design still exits 0.** The worker catches every error (missing file, unreadable structure, bad `--interface` chains) and writes `error: <reason>` (truncated to 300 characters; pybind errors list every overload); if the worker dies the `.sh` writes `error: worker crashed`. Zero task exit codes prove only that the tasks *ran*: `pyrosetta_status` after collect proves they worked. Report the error strings.
 - **`missing` at collect** means no TSV on disk: the task never ran or was killed (timeout on a large complex). Rerun with `-T`.
 - **Reruns skip `OK` rows** unless `--force`: a relaxed and an unrelaxed pass share a leaf unless separated with `-l`, and without it the second run submits nothing (`0 designs`).
-- **The interface step runs AFTER the relax, and a failure there costs the whole row.** A bad spec (a chain not in the structure, an uncovered chain, `auto` on more than two chains) raises once the relax is done: the design becomes an `error:` row with **no metrics and no scored PDB**, and the relax time is spent. **Test a spec with `--relax-cycles 0 -l spectest` first** (seconds instead of minutes).
-- **`--interface A_BCD` passes the guards and is NOT the same measurement as `ABC_D`** (tens of REU apart in `if_dG`); for a binder you want target chains vs binder. **Always read `pyrosetta_if_partners` before comparing `if_*` across rows or runs.**
+- **The interface step runs AFTER the relax, and a failure there costs the whole row.** A spec InterfaceAnalyzer rejects raises once the relax is done: the design becomes an `error:` row with **no metrics and no scored PDB**, and the relax time is spent. **Test a spec with `--relax-cycles 0 -l spectest` first** (seconds instead of minutes). An error row is the *lucky* case — see the next trap.
+- **The dangerous spec is the one that does NOT raise.** `--interface A_BCD` is not the same measurement as `ABC_D` (tens of REU apart in `if_dG`); for a binder you want target chains vs binder. Nothing validates the spec and **no column records it**, so a wrong spec produces a plausible `if_dG` that is indistinguishable from a right one in the table. **Give every distinct spec its own `-l`, and never compare `if_*` across rows whose spec you cannot name from the label.**
+- **`--interface auto` on more than two chains is silently `A_BCD`.** It does not error and it is almost never the interface you want. Pass the spec explicitly.
 
 ## What it collects
 
@@ -80,14 +84,14 @@ Columns are `pyrosetta_<field>` (`pyrosetta_<label>_<field>` with `-l`). On disk
 | `_sasa`, `_sasa_hydrophobic` | Total and hydrophobic SASA (Å²). |
 | `_packstat` | RosettaHoles packing score, 0-1, higher is better packed; slightly stochastic. |
 | `_buried_unsat`, `_dssp` | Buried unsatisfied polar atoms (BuriedUnsatHbondFilter; scales with size); DSSP string (H/E/L per residue). |
-| `_if_partners` | Only with `--interface`: the dock-chains spec these `if_*` numbers describe (`ABC_D`). **Read it before comparing interfaces.** |
+| ~~`_if_partners`~~ | **Does not exist.** The bundled worker writes no such column, so the table never records which interface the `if_*` numbers describe. The `-l` label is the only durable record — choose it accordingly. |
 | `_if_dG`, `_if_dSASA`, `_if_dG_per_dSASA`, `_if_hbonds`, `_if_delta_unsat`, `_if_n_res`, `_if_sc`, `_if_packstat` | Only with `--interface`. `if_dG` is the separated-minus-bound energy (REU, **more negative = stronger**); `if_dSASA` is the buried area summed over **both** sides; `if_dG_per_dSASA` is Rosetta's dG/dSASA ratio times 100 (`if_dG / if_dSASA * 100`, no other factor); `if_n_res` uses Rosetta's own interface definition, **wider than a 5 Å heavy-atom contact count**, so an independent contact count comes out smaller and the two are not interchangeable; `if_sc` is shape complementarity (0-1). |
 
 ## Invariants a worker can check
 
-- **Real:** the term columns sum to `total_score` (separate energy lookups); `_n_res` and `_n_chains` match the structure; with `--interface`, `if_partners` equals the spec passed and covers every chain letter; `if_dG_per_dSASA` equals `if_dG / if_dSASA * 100`.
+- **Real:** the term columns sum to `total_score` (separate energy lookups); `_n_res` and `_n_chains` match the structure; `if_dG_per_dSASA` equals `if_dG / if_dSASA * 100`. The spec cannot be checked from the table (no `if_partners`): verify it against `_n_chains` and the `-l` label instead.
 - **Tautologies:** `score_raw == total_score` and `relax_ca_rmsd == 0.0` when `--relax-cycles 0`.
-- **Break-it control** (own `-l`): a spec with an absent chain letter, an uncovered chain, or `auto` on more than two chains must give `error:` rows with no metrics and no PDB.
+- **Break-it control** (own `-l`): a spec with an absent chain letter must give `error:` rows with no metrics and no PDB. **An uncovered chain and `auto` on more than two chains do NOT error here** — the bundled tool has no such guard, so that control tests the opposite of what it did under the fork: expect plausible numbers for the wrong interface.
 
 ## Reading the result
 
