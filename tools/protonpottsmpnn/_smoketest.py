@@ -3,7 +3,9 @@
 Exercises the guardrails and the create-contract against the real example structure
 shipped with Proton-PottsMPNN. Run with:
 
-    PROSAPIA_TOOLS_DIR=tools python tools/protonpottsmpnn/_smoketest.py <pdl1_seed_binder.pdb>
+    python tools/protonpottsmpnn/_smoketest.py <pdl1_seed_binder.pdb>
+
+(from the repo root, where prosapia.toml's tools_dir resolves to ./tools)
 """
 
 import sys

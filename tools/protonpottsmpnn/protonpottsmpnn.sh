@@ -14,7 +14,7 @@ source "${SAPIA_PRELUDE:?}"
 # Site-specific activation (required off Modal) — see docs/configuration.md.
 # Under Modal this is a no-op and the image supplies $PROTONPOTTSMPNN, $HBPLUS_PATH
 # and the interpreter that can import `mpnn`.
-sapia_activate SAPIA_ACTIVATE_PROTONPOTTSMPNN
+sapia_activate
 
 # The engine is a library API, so the work is a Python step, not a command line.
 # Locals are lowercase/prefixed on purpose: an uppercase name colliding with a bash
