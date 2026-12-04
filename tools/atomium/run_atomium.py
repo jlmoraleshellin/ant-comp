@@ -4,7 +4,7 @@ Same jsonl interface and the same two mini-languages as the proteinmpnn tool. De
 with an identical ``(chains, fixed_positions, tie_mode, tied_positions)`` signature
 share one batched ``atomium.py`` call (see ``atomium.sh``), and groups are bin-packed
 onto tasks of at most ``--designs-per-task`` designs. Flags and traps are in
-``.claude/skills/atomium/SKILL.md``.
+``docs/tools/atomium.md``.
 
 * ``--chains-to-design``: ``A:C,E`` -> "A B C E" (``:`` is an inclusive range).
 * ``--fixed-positions`` / ``--tied-positions``: ``/`` breaks chains (one group per
