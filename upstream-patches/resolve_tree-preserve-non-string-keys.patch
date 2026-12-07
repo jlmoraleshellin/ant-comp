@@ -1,0 +1,42 @@
+Subject: utils/expr: keep non-string spec keys instead of stringifying them
+
+resolve_tree() ran every dict key through resolve_template(str(k), ...), so a
+YAML spec with native scalar keys came back with those keys stringified:
+
+    C_CRDGRP: {1: [...]}      ->  {'1': [...]}
+    C_SEQ:    {true: [...]}   ->  {'True': [...]}
+
+'True' is not even a round-trip of true, so a spec dumped after resolution no
+longer says what it said before, and a tool whose upstream reads those keys
+gets a different mapping than the user wrote.
+
+A non-string key cannot embed a {expr} island, so stringifying it never bought
+anything. Pass it through untouched. For specs whose keys are all strings
+(rfdiffusion3's InputSpecification fields, boltz's per-chain entries) str(k) was
+already a no-op, so this changes nothing for them.
+
+--- a/src/prosapia/utils/expr.py
++++ b/src/prosapia/utils/expr.py
+@@ -131,13 +131,16 @@ def resolve_tree(obj: Any, lookup: LookupFn, name: str) -> Any:
+     """Recursively resolve ``{expr}`` placeholders in a parsed spec structure.
+ 
+     Strings (and dict keys) pass through ``resolve_template``; dicts and lists are
+     walked; other scalars (int/float/bool/None) are returned unchanged. So native
+-    YAML/JSON types are preserved except where a string embeds ``{expr}``.
++    YAML/JSON types are preserved except where a string embeds ``{expr}`` -- including
++    non-string KEYS (``1:``, ``true:``), which are left exactly as parsed: a key that
++    is not a string cannot hold an island, and stringifying it would rewrite the spec.
+     """
+     if isinstance(obj, dict):
+         return {
+-            resolve_template(str(k), lookup, name): resolve_tree(v, lookup, name)
++            (resolve_template(k, lookup, name) if isinstance(k, str) else k): (
++                resolve_tree(v, lookup, name)
++            )
+             for k, v in obj.items()
+         }
+     if isinstance(obj, list):
+         return [resolve_tree(v, lookup, name) for v in obj]
+     if isinstance(obj, str):
+         return resolve_template(obj, lookup, name)
+     return obj

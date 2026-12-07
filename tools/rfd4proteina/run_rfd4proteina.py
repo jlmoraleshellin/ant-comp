@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Submit RFD4-Proteina (`rfd4-generate`) tasks from a condition spec.
 
-Targets the prosapia dev API at 08b84ba: ``ManifestCtx`` carries ``source_df`` /
-``submission_dir`` / ``leaf``, and every submit writes into its own
-``<leaf>/.submissions/<NN>/``. The collector reads its bookkeeping from
+``ManifestCtx`` carries ``source_df`` / ``submission_dir`` / ``leaf``, and every
+submit writes into its own ``<leaf>/.submissions/<NN>/``. The collector reads its bookkeeping from
 ``<submission>/.rfd4proteina.json``; only ``root_designs`` goes to the leaf sidecar,
 unioned with what earlier submissions recorded.
 """
@@ -12,7 +11,6 @@ import json
 import random
 import re
 import shutil
-from contextlib import contextmanager
 from argparse import ArgumentParser
 from pathlib import Path
 from typing import Any
@@ -20,9 +18,13 @@ from typing import Any
 import yaml
 
 from prosapia.core import CommonArgs, ManifestCtx
-from prosapia.core.data_manager import LookupFn
 from prosapia.core.executors import volume_path
-from prosapia.utils import resolve_template
+from prosapia.utils import (
+    load_spec_mapping,
+    resolve_template,
+    resolve_tree,
+    tree_has_placeholder,
+)
 
 SPEC_DIRNAME = "spec"
 SUBMISSION_META_NAME = ".rfd4proteina.json"
@@ -35,6 +37,8 @@ STAGED_SPEC_NAME = "spec.yaml"
 NO_INPUT_COLUMN = "not applicable"
 
 _DESIGN_KEY = re.compile(r"^[A-Za-z0-9_]+$")
+# One {expr} island; mirrors the grammar resolve_template consumes.
+_HAS_PLACEHOLDER = re.compile(r"\{[^{}]+\}")
 
 
 class RFD4ProteinaArgs(CommonArgs):
@@ -176,7 +180,9 @@ def add_run_rfd4proteina_args(parser: ArgumentParser) -> None:
 
 
 def _load_spec(spec_path: Path) -> dict[str, Any]:
-    return yaml.safe_load(spec_path.read_text())  # YAML is a JSON superset
+    return load_spec_mapping(
+        str(spec_path), "--spec", "a mapping of design keys"
+    )
 
 
 def _examples(spec: dict[str, Any]) -> dict[str, dict]:
@@ -260,54 +266,6 @@ def _write_child_spec(
     )
     shutil.copy2(spec_path, staging / f"template{spec_path.suffix}")
     return out
-
-
-@contextmanager
-def _cached_table_reads(lookup: LookupFn):
-    """Memoise ``DataManager.read_frame`` while a manifest is built.
-
-    ``lookup`` re-parses every ancestor TSV on every hop, for every placeholder of every
-    row: thousands of rows over wide tables look like a hang. The tables are read-only
-    during the build, so one parse per table is enough. Falls back to a no-op when the
-    lookup is not a bound ``DataManager.lookup`` partial.
-    """
-    dm = getattr(getattr(lookup, "func", None), "__self__", None)
-    original = getattr(dm, "read_frame", None)
-    if original is None:
-        yield
-        return
-    cache: dict[str, Any] = {}
-
-    def cached(table_name: str):
-        if table_name not in cache:
-            cache[table_name] = original(table_name)
-        return cache[table_name]
-
-    dm.read_frame = cached
-    try:
-        yield
-    finally:
-        dm.read_frame = original
-
-
-def _resolve_tree(obj: Any, lookup: LookupFn, name: str) -> Any:
-    """Resolve {expr} islands in a PARSED spec tree, for one row.
-
-    Parsed, never raw text: a condition spec is full of YAML flow mappings whose braces
-    are structure, not islands. Non-string keys pass through untouched.
-    """
-    if isinstance(obj, dict):
-        return {
-            (
-                resolve_template(k, lookup, name) if isinstance(k, str) else k
-            ): _resolve_tree(v, lookup, name)
-            for k, v in obj.items()
-        }
-    if isinstance(obj, list):
-        return [_resolve_tree(v, lookup, name) for v in obj]
-    if isinstance(obj, str):
-        return resolve_template(obj, lookup, name)
-    return obj
 
 
 def _substitute_target(obj: Any, segments: str) -> Any:
@@ -468,6 +426,26 @@ def _build_root(
         wanted = [k.strip() for k in args.designs.split(",") if k.strip()]
         examples = {k: examples[k] for k in wanted if k in examples}
 
+    # {expr} islands resolve up the table lineage, which a root run does not have.
+    # Upstream would receive the braces verbatim and fail far from the cause, after
+    # the containers have started, so refuse here (as rfdiffusion3 does). Checked
+    # BEFORE --contig is folded in, so each source is named on its own account.
+    flagged = ["--spec"] if tree_has_placeholder(examples) else []
+    flagged += [
+        flag
+        for flag, value in (
+            ("--contig", args.contig),
+            ("--target-segments", args.target_segments),
+        )
+        if value and _HAS_PLACEHOLDER.search(value)
+    ]
+    if flagged:
+        raise ValueError(
+            f"{', '.join(flagged)} contain(s) a {{expr}} placeholder, but this is a "
+            "ROOT run (no --table) with no lineage to resolve it against. Use literal "
+            "values, or pass --table plus -i to instantiate the spec per row."
+        )
+
     examples = {k: _with_contig(v, args.contig) for k, v in examples.items()}
 
     if args.target_segments:
@@ -531,18 +509,19 @@ def _build_child(
 
     instantiated: dict[str, dict] = {}
     row_meta: dict[str, dict[str, Any]] = {}
-    with _cached_table_reads(ctx.lookup):
-        for name in names:
-            key = keys[name]
-            resolved = _resolve_tree(template, ctx.lookup, name)
-            resolved["input"] = str(
-                volume_path(str(ctx.ready.at[name, args.input_column]).strip())
-            )
-            if args.target_segments:
-                segments = resolve_template(args.target_segments, ctx.lookup, name)
-                resolved = _substitute_target(resolved, segments)
-            instantiated[key] = resolved
-            row_meta[name] = {"design_key": key}
+    # ctx.lookup memoises each ancestor frame for the life of the command
+    # (DataManager._lineage_frame), so resolving per row re-parses nothing.
+    for name in names:
+        key = keys[name]
+        resolved = resolve_tree(template, ctx.lookup, name)
+        resolved["input"] = str(
+            volume_path(str(ctx.ready.at[name, args.input_column]).strip())
+        )
+        if args.target_segments:
+            segments = resolve_template(args.target_segments, ctx.lookup, name)
+            resolved = _substitute_target(resolved, segments)
+        instantiated[key] = resolved
+        row_meta[name] = {"design_key": key}
 
     staged_spec = _write_child_spec(
         instantiated, spec_path, ctx.submission_dir / SPEC_DIRNAME

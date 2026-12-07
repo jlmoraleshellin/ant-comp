@@ -37,11 +37,11 @@ Two numbering traps, neither of which errors:
 
 **Every output chain is renumbered from 1, the target included.** A spec written against `A17-131` comes back as residues 1-115 of chain A, and every downstream residue index inherits that offset. `rfd4proteina_src_map` and `rfd4proteina_renumber_offset` carry the `SA_SRC` labels, which are the only route back to the input's numbers.
 
-`--contig STRING` overwrites the contig of **every** design key that runs, silently and unchecked. In a root run it is written into that submission's staged copy of the spec (your file is not modified) and `{expr}` is not resolved; in a child run it is set on the template before resolution, so islands resolve per row. Varying the contig over one spec needs a fresh `--table-label` per variant.
+`--contig STRING` overwrites the contig of **every** design key that runs, silently and unchecked. In a root run it is written into that submission's staged copy of the spec (your file is not modified) and may hold no `{expr}` island; in a child run it is set on the template before resolution, so islands resolve per row. Varying the contig over one spec needs a fresh `--table-label` per variant.
 
 ## Root vs child
 
-- **Root** (no `-t`): the spec carries its own `input` and every top-level key is a design problem. `--designs` selects a subset of keys, `--num-replicates` is the **total** per key, and `--num-jobs` splits those replicates over tasks. There is no lineage, so `{expr}` islands are not resolved and reach upstream literally.
+- **Root** (no `-t`): the spec carries its own `input` and every top-level key is a design problem. `--designs` selects a subset of keys, `--num-replicates` is the **total** per key, and `--num-jobs` splits those replicates over tasks. There is no lineage, so a `{expr}` island anywhere in the spec, `--contig` or `--target-segments` is refused at submit time rather than passed to upstream as literal braces.
 - **Child** (`-t <table>` plus `-i <CIF column>`): the spec is a one-key **template** with **no** `input` (the `-i` column overrides any it sets), instantiated once per ready row and named after it. `contig` and `conditions` may carry `{expr}` islands resolved on that row, `--num-replicates` is per row, and `--num-jobs` is ignored because the rows are the fan-out.
 
 Use `rfd4proteina_cif_path` as `-i`, never `rfd4proteina_path`, which is the converted PDB.
