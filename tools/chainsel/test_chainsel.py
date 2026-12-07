@@ -32,14 +32,14 @@ THREE = {"A": "ALA", "G": "GLY", "K": "LYS", "L": "LEU", "S": "SER", "V": "VAL"}
 # --- synthetic structures ------------------------------------------------------
 
 
-def pdb_text(chains: dict[str, list], extra: list[str] = ()) -> str:
+def pdb_text(chains: dict[str, list], extra: list[str] = ()) -> str:  # type: ignore[assignment]
     """chains: id -> [(one-letter or 3-letter name, number[, bfactor])]. Residues are
     written in the order given (so numbers may repeat); each gets N, CA, C, O."""
     lines, serial = [], 0
     for chain_id, residues in chains.items():
         for item in residues:
             name, num, b = (*item, 0.0)[:3] if len(item) == 2 else item
-            name = THREE.get(name, name)
+            name = THREE.get(name, name)  # type: ignore[arg-type]
             for i, atom in enumerate(("N", "CA", "C", "O")):
                 serial += 1
                 lines.append(
@@ -121,7 +121,7 @@ def run_worker(work: Path, src: str, *flags: str, fmt: str = "pdb"):
 
 def residues(path: Path) -> dict[str, list[tuple[str, int]]]:
     st = gemmi.read_structure(str(path))
-    return {c.name: [(r.name, r.seqid.num) for r in c] for c in st[0]}
+    return {c.name: [(r.name, r.seqid.num) for r in c] for c in st[0]}  # type: ignore[misc]
 
 
 # --- grammar -------------------------------------------------------------------
@@ -241,7 +241,7 @@ def test_keep_order_and_rename(work):
     assert row["status"] == "OK" and row["chains"] == "B,A" and row["n_chains"] == "2"
     assert list(residues(out)) == ["B", "A"]  # written in the order given
     assert row["n_res"] == "5" and row["n_atoms"] == "20"
-    assert "chain_n_res" not in row and "cif_ids" not in row  # split/cif columns absent
+    assert "chain_n_res" not in row and "cif_label_chains" not in row  # split/cif columns absent
 
     row, out = run_worker(work, "multi.pdb", "--chains", "B:Q")
     assert residues(out) == {"Q": [("LEU", 1), ("SER", 2)]}
@@ -333,38 +333,37 @@ def test_renumber_alone_numbers_each_output_chain_from_one(work):
 # --- mmCIF output --------------------------------------------------------------
 
 
-def test_cif_output_regenerated_then_kept_and_verified(work):
+def test_cif_output_is_regenerated_and_verified(work):
     row, out = run_worker(work, "multi.pdb", "--chains", "A,B", fmt="cif")
-    assert row["status"] == "OK" and row["cif_ids"] == "regenerated"
-    assert row["cif_label_chains"] == "A=A,B=B"
+    assert row["status"] == "OK" and row["cif_label_chains"] == "A=A,B=B"
     st = gemmi.read_structure(str(out))
     n_atoms = sum(len(r) for c in st[0] for r in c)
     # read back independently of the worker's own call
-    ids = chainsel_cif.verify_cif_output(out, st, "regenerated", out, ["A", "B"], 5, n_atoms)
-    assert ids == "A=A,B=B"
+    assert chainsel_cif.verify_cif_output(out, st, ["A", "B"], 5, n_atoms) == "A=A,B=B"
     with pytest.raises(ValueError, match="atom"):
-        chainsel_cif.verify_cif_output(out, st, "regenerated", out, ["A", "B"], 5, n_atoms + 1)
+        chainsel_cif.verify_cif_output(out, st, ["A", "B"], 5, n_atoms + 1)
     with pytest.raises(ValueError, match="residues"):
-        chainsel_cif.verify_cif_output(out, st, "regenerated", out, ["A", "B"], 6, n_atoms)
+        chainsel_cif.verify_cif_output(out, st, ["A", "B"], 6, n_atoms)
 
-    # a plain extraction from that mmCIF keeps its label ids; a rename regenerates them
+    # ids are regenerated even when nothing is renamed: a re-extraction of that mmCIF
+    # takes the output chain letter, never the source's own label ids.
     shutil.copy(out, work / "src.cif")
     row, _ = run_worker(work, "src.cif", "--chains", "A", fmt="cif")
-    assert (row["cif_ids"], row["cif_label_chains"]) == ("kept", "A=A")
+    assert row["cif_label_chains"] == "A=A"
     row, _ = run_worker(work, "src.cif", "--chains", "A:Q", fmt="cif")
-    assert (row["cif_ids"], row["cif_label_chains"]) == ("regenerated", "Q=Q")
+    assert row["cif_label_chains"] == "Q=Q"
 
 
 def test_cif_split_and_merge(work):
     row, _ = run_worker(work, "fused.pdb", "--split", "A:1-3>D+4-7>A", fmt="cif")
-    assert row["cif_ids"] == "regenerated" and row["cif_label_chains"] == "A=A,D=D"
+    assert row["cif_label_chains"] == "A=A,D=D"
     row, _ = run_worker(work, "multi.pdb", "--chains", "A+C:A", "--renumber", fmt="cif")
     assert row["status"] == "OK" and row["cif_label_chains"] == "A=A"
 
 
 def test_cif_error_row_has_na_cif_columns(work):
     row, out = run_worker(work, "multi.pdb", "--chains", "Z", fmt="cif")
-    assert row["status"].startswith("error:") and row["cif_ids"] == "" and not out.exists()
+    assert row["status"].startswith("error:") and row["cif_label_chains"] == "" and not out.exists()
 
 
 # --- protonation-state residue names -------------------------------------------
@@ -433,7 +432,7 @@ def test_protonation_names_in_cif_output_are_typed_polymer(work, name, het, pos)
     for flags in ([], ["--keep-het"]):
         row, out = run_worker(work, "p.pdb", "--chains", "A", *flags, fmt="cif")
         assert row["status"] == "OK", row["status"]
-        assert (row["cif_ids"], row["cif_label_chains"], row["n_res"]) == ("regenerated", "A=A", "3")
+        assert (row["cif_label_chains"], row["n_res"]) == ("A=A", "3")
         comp, seq, atoms = read_cif_tables(out)
         assert comp[name] == "L-peptide linking"
         assert seq == [name if r == "X" else r for r in POSITIONS[pos]]  # _entity_poly_seq
@@ -442,7 +441,7 @@ def test_protonation_names_in_cif_output_are_typed_polymer(work, name, het, pos)
     # that mmCIF is itself a valid source: a plain extraction keeps its label ids
     shutil.copy(out, work / "src.cif")
     row, _ = run_worker(work, "src.cif", "--chains", "A", fmt="cif")
-    assert (row["status"], row["cif_ids"], row["cif_label_chains"], row["n_res"]) == ("OK", "kept", "A=A", "3")
+    assert (row["status"], row["cif_label_chains"], row["n_res"]) == ("OK", "A=A", "3")
     row, _ = run_worker(work, "src.cif", "--chains", "A")
     assert (row["status"], row["n_res"]) == ("OK", "3")
 
@@ -578,7 +577,7 @@ def manifest_for(tool, tmp_path, *, input_column="pdb_path", df=None, text=MULTI
     )
     args = SimpleNamespace(**{**fields, **flags})
     ctx = ManifestCtx(
-        source_df=df, target_df=df, args=args, submission_dir=tmp_path, leaf="chainsel",
+        source_df=df, target_df=df, args=args, submission_dir=tmp_path, leaf="chainsel",  # type: ignore[arg-type]
         tool_creates_table=False, lookup=lambda name, col: df.at[name, col] if col in df.columns else None,
         write_meta=lambda **_: None,
     )
@@ -654,7 +653,7 @@ def test_manifest_requires_an_input_column(tool, tmp_path):
 
 def collect(tool, leaf_dir: Path, df: pd.DataFrame):
     ctx = CollectCtx(
-        df=df, args=SimpleNamespace(force=True), table_name="t1", leaf="chainsel", leaf_dir=leaf_dir,
+        df=df, args=SimpleNamespace(force=True), table_name="t1", leaf="chainsel", leaf_dir=leaf_dir,  # type: ignore[arg-type]
         out_dir=leaf_dir, status_col="chainsel_status", path_col="chainsel_path", parent_table=None,
         parent_df=df, lookup=lambda n, c: None, creates_table=False, default_input_column="pdb_path",
     )
@@ -673,7 +672,7 @@ def test_collect_reads_tsv_rows_with_na_never_zero(tool, tmp_path):
     assert out["ok"] == {"chainsel_status": "OK", "chainsel_path": "/x/ok.pdb", "chainsel_n_chains": 2,
                          "chainsel_n_res": 5, "chainsel_n_atoms": 20, "chainsel_chains": "B,A",
                          "chainsel_chain_n_res": None, "chainsel_chain_mean_b": None,
-                         "chainsel_cif_ids": None, "chainsel_cif_label_chains": None}
+                         "chainsel_cif_label_chains": None}
     assert out["bad"]["chainsel_status"].startswith("error: chain Z")
     assert out["bad"]["chainsel_path"] == "" and out["bad"]["chainsel_n_res"] is None
     assert out["empty"]["chainsel_status"] == "error: empty tsv"
@@ -719,7 +718,7 @@ def test_split_row_through_the_task_script_and_collector(tool, tmp_path):
     got = collect(tool, out_dir, pd.DataFrame({"pdb_path": ["x"]}, index=["d1"]))["d1"]
     assert got["chainsel_status"] == "OK" and got["chainsel_chains"] == "A,D"
     assert got["chainsel_chain_n_res"] == "A=4,D=3" and got["chainsel_chain_mean_b"] == "A=1.00,D=0.00"
-    assert got["chainsel_cif_ids"] is None and Path(got["chainsel_path"]).is_file()
+    assert got["chainsel_cif_label_chains"] is None and Path(got["chainsel_path"]).is_file()
 
 
 def test_one_bad_design_does_not_abort_the_rest_of_its_shard(tool, tmp_path):
@@ -748,7 +747,7 @@ def test_cif_row_with_chain_named_NA_survives_collect(tool, tmp_path):
     got = collect(tool, out_dir, pd.DataFrame({"pdb_path": ["x"]}, index=["d1"]))["d1"]
     assert got["chainsel_status"] == "OK", got
     assert got["chainsel_chains"] == "NA"
-    assert got["chainsel_cif_ids"] == "regenerated" and got["chainsel_cif_label_chains"] == "NA=NA"
+    assert got["chainsel_cif_label_chains"] == "NA=NA"
     assert got["chainsel_path"].endswith("d1.cif")
 
 
@@ -784,7 +783,7 @@ def test_output_ids_may_carry_dash_and_underscore(out_id, work):
     assert row["cif_label_chains"].startswith(f"{out_id}=")
     shutil.copy(out, work / "again.cif")  # and as a source: the 'kept' read-back copes with quoted ids
     row, _ = run_worker(work, "again.cif", "--chains", out_id, fmt="cif")
-    assert (row["status"], row["cif_ids"]) == ("OK", "kept"), row["status"]
+    assert row["status"] == "OK", row["status"]
 
 
 def test_removed_flags_are_argparse_errors(tool):
@@ -815,9 +814,9 @@ def test_modal_image_pins_gemmi_exactly():
 
 def test_worker_logs_the_gemmi_version_to_stdout_only(work, capsys):
     row, out = run_worker(work, "multi.pdb", "--chains", "A")
-    assert f"gemmi {gemmi.__version__}" in capsys.readouterr().out
-    assert gemmi.__version__ not in (work / "d1.tsv").read_text() and row["status"] == "OK"
-    assert gemmi.__version__ not in out.read_text()
+    assert f"gemmi {gemmi.__version__}" in capsys.readouterr().out  # type: ignore[attr-defined]
+    assert gemmi.__version__ not in (work / "d1.tsv").read_text() and row["status"] == "OK"  # type: ignore[attr-defined]
+    assert gemmi.__version__ not in out.read_text()  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("name", PROTONATION)
@@ -874,7 +873,7 @@ def test_help_and_docstring_list_the_eight_names_and_deny_the_rest(tool):
     parser = ArgumentParser()
     tool.add_run_args_fn(parser)
     doc = sys.modules[tool.build_manifest_fn.__module__].__doc__
-    for text in (squash(parser.format_help()), squash(doc)):
+    for text in (squash(parser.format_help()), squash(doc)):  # type: ignore[arg-type]
         for name in PROTONATION:
             assert name in text, name
         assert "HID..." not in text and "not recognised" in text.lower()
@@ -884,7 +883,7 @@ def test_help_and_docstring_list_the_eight_names_and_deny_the_rest(tool):
 
 def test_usage_example_names_a_real_column(tool):
     doc = sys.modules[tool.build_manifest_fn.__module__].__doc__
-    assert "rfdiffusion3_path" in doc and "rfd_path" not in doc
+    assert "rfdiffusion3_path" in doc and "rfd_path" not in doc  # type: ignore[operator]
 
 
 def test_stripped_backbone_residues_are_reported_on_stdout_only(work, capsys):
@@ -995,7 +994,7 @@ def test_verify_refuses_a_protonation_name_typed_as_non_polymer(work):
     assert row["status"] == "OK"
     st = gemmi.read_structure(str(out))
     n_atoms = sum(len(r) for c in st[0] for r in c)
-    assert chainsel_cif.verify_cif_output(out, st, "regenerated", out, ["A"], 3, n_atoms) == "A=A"
+    assert chainsel_cif.verify_cif_output(out, st, ["A"], 3, n_atoms) == "A=A"
     doc = gemmi.cif.read(str(out))
     table = doc.sole_block().find("_chem_comp.", ["id", "type"])
     for i in range(len(table)):
@@ -1004,7 +1003,7 @@ def test_verify_refuses_a_protonation_name_typed_as_non_polymer(work):
     bad = work / "bad.cif"
     doc.write_file(str(bad))
     with pytest.raises(ValueError, match="HIP"):
-        chainsel_cif.verify_cif_output(bad, st, "regenerated", out, ["A"], 3, n_atoms)
+        chainsel_cif.verify_cif_output(bad, st, ["A"], 3, n_atoms)
 
 
 # --- third review -----------------------------------------------------------------
@@ -1074,7 +1073,7 @@ def test_a_ligand_asym_named_like_one_of_them_in_a_source_cif_is_regenerated(wor
     assert "non-polymer" in (work / "lig.cif").read_text()  # the source really has a ligand entity
     for flags in ([], ["--keep-het"]):
         row, out = run_worker(work, "lig.cif", "--chains", "A", *flags, fmt="cif")
-        assert (row["status"], row["cif_ids"], row["n_res"], row["cif_label_chains"]) == ("OK", "regenerated", "3", "A=A"), row["status"]
+        assert (row["status"], row["n_res"], row["cif_label_chains"]) == ("OK", "3", "A=A"), row["status"]
         comp, seq, _ = read_cif_tables(out)
         assert seq == ["ALA", "GLY", name] and comp[name] == "L-peptide linking"
         assert KEPT_MSG in capsys.readouterr().out  # visible: HETATM outside the polymer run
@@ -1082,9 +1081,10 @@ def test_a_ligand_asym_named_like_one_of_them_in_a_source_cif_is_regenerated(wor
     assert (row["status"], row["n_res"]) == ("OK", "3")
 
 
-def test_an_unmodelled_protonation_residue_in_a_kept_source_is_not_refused(work):
-    """_entity_poly_seq lists HIP at a residue absent from _atom_site: the written
-    _chem_comp still types it, and the verify rule accepts the file."""
+def test_an_unmodelled_residue_is_dropped_from_the_written_entity_poly_seq(work):
+    """A source whose _entity_poly_seq lists HIP at a residue absent from _atom_site is
+    accepted, and the regenerated _entity_poly_seq lists only the residues written: the
+    file never claims a residue it does not hold (the old 'kept' regime copied it over)."""
     (work / "m.pdb").write_text(prot_pdb("HIP", False))
     _, out = run_worker(work, "m.pdb", "--chains", "A", fmt="cif")
     kept = [ln for ln in out.read_text().splitlines() if not (ln.startswith("ATOM") and " HIP " in ln)]
@@ -1092,11 +1092,11 @@ def test_an_unmodelled_protonation_residue_in_a_kept_source_is_not_refused(work)
     assert read_cif_tables(work / "unmod.cif")[1] == ["ALA", "HIP", "GLY"]
     assert all(a[3] != "HIP" for a in read_cif_tables(work / "unmod.cif")[2])
     row, out = run_worker(work, "unmod.cif", "--chains", "A", fmt="cif")
-    assert (row["status"], row["cif_ids"], row["n_res"]) == ("OK", "kept", "2"), row["status"]
-    assert read_cif_tables(out)[1] == ["ALA", "HIP", "GLY"]
+    assert (row["status"], row["n_res"]) == ("OK", "2"), row["status"]
+    assert read_cif_tables(out)[1] == ["ALA", "GLY"]
 
 
-def test_quoted_entity_ids_in_a_kept_source_are_compared_unquoted(work):
+def test_quoted_entity_ids_in_a_source_cif_do_not_break_writing(work):
     run_worker(work, "multi.pdb", "--chains", "A,B", fmt="cif")
     doc = gemmi.cif.read(str(work / "d1.cif"))
     block = doc.sole_block()
@@ -1109,8 +1109,10 @@ def test_quoted_entity_ids_in_a_kept_source_are_compared_unquoted(work):
                 table.column(0)[i] = gemmi.cif.quote(ids[gemmi.cif.as_string(table.column(0)[i])])
     doc.write_file(str(work / "q.cif"))
     row, out = run_worker(work, "q.cif", "--chains", "A,B", fmt="cif")
-    assert (row["status"], row["cif_ids"], row["cif_label_chains"]) == ("OK", "kept", "A=A,B=B"), row["status"]
-    assert "'E 1' polymer" in out.read_text()
+    assert (row["status"], row["cif_label_chains"]) == ("OK", "A=A,B=B"), row["status"]
+    # The quoted source ids are read without tripping the writer, and never carried over.
+    assert "'E 1'" not in out.read_text()
+    assert [r.str(0) for r in gemmi.cif.read(str(out)).sole_block().find("_entity.", ["id"])] == ["1", "2"]
 
 
 def test_names_only_chain_has_peptide_polymer_type(work):
@@ -1144,5 +1146,5 @@ def test_stripped_line_also_for_cif_output_and_not_for_errors_nucleic_acids_or_c
 
 
 def test_docstring_says_a_missing_line_proves_nothing(tool):
-    doc = squash(sys.modules[tool.build_manifest_fn.__module__].__doc__)
+    doc = squash(sys.modules[tool.build_manifest_fn.__module__].__doc__)  # type: ignore[arg-type]
     assert "does not mean nothing was stripped" in doc

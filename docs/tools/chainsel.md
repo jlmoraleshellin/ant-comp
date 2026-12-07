@@ -63,7 +63,7 @@ A chain that does not exist is an error row and no file. A wrong chain or a tili
 | `chainsel_chains` | output chain IDs, comma-joined, in written order |
 | `chainsel_chain_n_res` | `--split` only: residues per output chain, `A=152,D=60` |
 | `chainsel_chain_mean_b` | `--split` only: mean B-factor per output chain |
-| `chainsel_cif_ids`, `chainsel_cif_label_chains` | `--out-format cif` only: whether source mmCIF label ids were kept, and the `label_asym_id` per output chain |
+| `chainsel_cif_label_chains` | `--out-format cif` only: the `label_asym_id` written per output chain, in the order of `chains`, e.g. `H=A,L=B` |
 
 A column that does not apply, and every column of an error row, is NA — never 0. `chain_mean_b` is the fastest check after a split on a prediction: a segment that came out of the target and a segment that came out of the binder rarely share a mean confidence.
 

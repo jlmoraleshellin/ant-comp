@@ -31,7 +31,7 @@ from chainsel_read import PROTONATION_NAMES
 
 METRIC_COLUMNS = ["n_chains", "n_res", "chains", "n_atoms"]
 SPLIT_COLUMNS = ["chain_n_res", "chain_mean_b"]  # split mode only
-CIF_COLUMNS = ["cif_ids", "cif_label_chains"]  # --out-format cif only
+CIF_COLUMNS = ["cif_label_chains"]  # --out-format cif only
 
 
 class Extracted(NamedTuple):
@@ -39,7 +39,6 @@ class Extracted(NamedTuple):
     out_ids: list[str]
     n_res: int
     n_atoms: int
-    cif_ids: str | None
     chain_n_res: dict[str, int] | None = None  # split mode only
     chain_mean_b: dict[str, float] | None = None
     stripped: Counter | None = None  # default strip: residues with backbone atoms removed
@@ -77,8 +76,8 @@ def _promoted(out_st: gemmi.Structure) -> tuple[str, ...]:
 
 
 def _finish(
-    src: Path, st: gemmi.Structure, model: gemmi.Model, cif: bool, rewritten: set[str]
-) -> tuple[gemmi.Structure, str | None, tuple[str, ...]]:
+    src: Path, st: gemmi.Structure, model: gemmi.Model, cif: bool
+) -> tuple[gemmi.Structure, tuple[str, ...]]:
     out_st = gemmi.Structure()
     out_st.name = src.stem
     out_st.spacegroup_hm = st.spacegroup_hm
@@ -87,11 +86,11 @@ def _finish(
     promoted = _promoted(out_st)
     if not cif:
         out_st.setup_entities()
-        return out_st, None, promoted
+        return out_st, promoted
     import chainsel_cif
 
-    cif_ids = chainsel_cif.finish_entities(out_st, st, rewritten, is_polymer_member)
-    return out_st, cif_ids, promoted
+    chainsel_cif.finish_entities(out_st, is_polymer_member)
+    return out_st, promoted
 
 
 def extract(
@@ -112,7 +111,6 @@ def extract(
     out_model = gemmi.Model(1)
     out_ids: list[str] = []
     n_res = n_atoms = 0
-    rewritten: set[str] = set()  # output chains whose source mmCIF ids cannot be kept
 
     for sources, out_id in groups:
         out_chain = gemmi.Chain(out_id)
@@ -151,16 +149,14 @@ def extract(
 
         if len(sources) > 1:
             check_unique_numbering(out_chain, sources, src)
-        if len(sources) > 1 or sources[0] != out_id:  # merged or renamed
-            rewritten.add(out_id)
         out_model.add_chain(out_chain)
         out_ids.append(out_id)
 
     if n_res == 0:
         raise ValueError(f"nothing extracted from {src.name}")
-    out_st, cif_ids, promoted = _finish(src, st, out_model, cif, rewritten)
+    out_st, promoted = _finish(src, st, out_model, cif)
     stripped = stripped_backbone(model, [c for sources, _ in groups for c in sources]) if strip_het else None
-    return Extracted(out_st, out_ids, n_res, n_atoms, cif_ids, stripped=stripped, promoted=promoted)
+    return Extracted(out_st, out_ids, n_res, n_atoms, stripped=stripped, promoted=promoted)
 
 
 def check_unique_numbering(chain: gemmi.Chain, sources: list[str], src: Path) -> None:
@@ -249,9 +245,9 @@ def extract_split(
         n_res += len(cut[out_id])
         n_atoms += b_n
 
-    out_st, cif_ids, promoted = _finish(src, st, out_model, cif, set(out_ids))
+    out_st, promoted = _finish(src, st, out_model, cif)
     stripped = stripped_backbone(model, [chain_id for chain_id, _ in splits]) if strip_het else None
-    return Extracted(out_st, out_ids, n_res, n_atoms, cif_ids, chain_n_res, chain_mean_b, stripped, promoted)
+    return Extracted(out_st, out_ids, n_res, n_atoms, chain_n_res, chain_mean_b, stripped, promoted)
 
 
 # --- writing -------------------------------------------------------------------
@@ -265,9 +261,8 @@ def write_structure(src: Path, out: Path, out_format: str, ex: Extracted) -> str
         return None
     import chainsel_cif
 
-    assert ex.cif_ids is not None
     return chainsel_cif.write_cif(
-        ex.st, out, src, is_cif(src), ex.cif_ids, ex.out_ids, ex.n_res, ex.n_atoms
+        ex.st, out, src, is_cif(src), ex.out_ids, ex.n_res, ex.n_atoms
     )
 
 
@@ -348,7 +343,6 @@ def one(d: Design, args: argparse.Namespace, out_dir: Path) -> None:
             "n_res": ex.n_res,
             "chains": ",".join(ex.out_ids),
             "n_atoms": ex.n_atoms,
-            "cif_ids": ex.cif_ids,
             "cif_label_chains": label_chains,
         }
         if split:
@@ -358,7 +352,6 @@ def one(d: Design, args: argparse.Namespace, out_dir: Path) -> None:
         print(
             f"{d.name}: wrote {out.name} -- {metrics['n_chains']} chain(s) "
             f"{metrics['chains']}, {ex.n_res} residues, {ex.n_atoms} atoms"
-            + (f", cif ids {ex.cif_ids}" if ex.cif_ids else "")
         )
         write_result(result_tsv, d.name, "OK", str(out), metrics, extra)
     except Exception as e:  # noqa: BLE001 - errors are recorded as data
@@ -383,7 +376,7 @@ def main() -> None:
     ap.add_argument("--out-format", choices=("pdb", "cif"), default="pdb")
     ap.add_argument("--out-dir", type=Path, required=True)
     args = ap.parse_args()
-    print(f"gemmi {gemmi.__version__}")  # task log only
+    print(f"gemmi {gemmi.__version__}")  # type: ignore[attr-defined]  # task log only
 
     for d in read_task_file(args.task_file):
         one(d, args, args.out_dir)

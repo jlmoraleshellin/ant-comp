@@ -11,8 +11,6 @@ Reads the per-design <name>.tsv written by chainsel.sh and adds, besides the dri
     chains            output chain IDs, comma-joined, in written order
     chain_n_res       --split only: residues per output chain, 'A=152,D=60'
     chain_mean_b      --split only: mean B-factor per output chain, 'A=1.00,D=0.00'
-    cif_ids           --out-format cif only: 'kept' (source mmCIF label ids) or
-                      'regenerated' (label_asym_id = chain letter, label_seq_id 1..N)
     cif_label_chains  --out-format cif only: label_asym_id written per output chain,
                       in the order of 'chains', e.g. 'H=A,L=B'
 
@@ -30,7 +28,7 @@ from prosapia.core import CollectCtx, CollectEach, Collected, DesignCtx
 
 # Bare column names; the driver prefixes them with the tool leaf.
 INT_COLUMNS = ["n_chains", "n_res", "n_atoms"]
-STR_COLUMNS = ["chains", "chain_n_res", "chain_mean_b", "cif_ids", "cif_label_chains"]
+STR_COLUMNS = ["chains", "chain_n_res", "chain_mean_b", "cif_label_chains"]
 
 
 def _fields(row: pd.Series | None) -> dict[str, Any]:

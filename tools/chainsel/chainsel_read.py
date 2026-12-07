@@ -106,7 +106,7 @@ def check_numbering_not_repeated(
                         f"holds the same atom twice (two residues merged on read); "
                         f"this mode would write a wrong chain -- use --split"
                     )
-            by_seqid.setdefault((res.seqid.num, res.seqid.icode), []).append(res)
+            by_seqid.setdefault((res.seqid.num, res.seqid.icode), []).append(res)  # type: ignore[arg-type]
         for (num, icode), group in by_seqid.items():
             if len(group) < 2:
                 continue
@@ -247,7 +247,7 @@ def load_structure_positional(path: Path) -> gemmi.Structure:
     def numbers(model: gemmi.Model) -> dict[str, list[int]]:
         by_chain: dict[str, list[int]] = {}
         for chain in model:
-            by_chain.setdefault(chain.name, []).extend(r.seqid.num for r in chain)
+            by_chain.setdefault(chain.name, []).extend(r.seqid.num for r in chain)  # type: ignore[arg-type]
         return by_chain
 
     for chain_id, nums in numbers(st[0]).items():
