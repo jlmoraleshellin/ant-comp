@@ -649,7 +649,7 @@ def compute(
     a_ca = [r for r in prot_a if r.ca is not None]
     ref_to_dock = {ref_ca[j].key: a_ca[i] for i, j in pairs}
 
-    a_coords, b_coords = stack(prot_a), stack(prot_b)
+    _a_coords, b_coords = stack(prot_a), stack(prot_b)
     target_coords = stack(ref_targets)
 
     # --- 3. the C2 interface, on the protomer-A side ------------------------

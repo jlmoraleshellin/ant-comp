@@ -43,7 +43,6 @@ Usage:
 """
 
 from argparse import ArgumentParser
-from pathlib import Path
 
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path

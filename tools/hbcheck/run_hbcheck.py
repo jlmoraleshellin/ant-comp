@@ -576,8 +576,8 @@ def build_hbcheck_manifest(ctx: ManifestCtx[HbcheckArgs]) -> list[tuple[str, ...
     elif not expect_len_col:
         unchecked = [name for name in names if name not in expect_cols]
         print(
-            f"hbcheck: no --expect-binder-len-col given, so a binder chain of the "
-            f"wrong length is not refused"
+            "hbcheck: no --expect-binder-len-col given, so a binder chain of the "
+            "wrong length is not refused"
             + (
                 f"; and group(s) {', '.join(unchecked)} have no --expect-seq either."
                 if unchecked

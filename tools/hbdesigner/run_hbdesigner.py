@@ -499,7 +499,7 @@ def _check_residues_exist(
         return
     detail = []
     for t in missing:
-        chain, num = t[0], int(t[1:])
+        chain, _num = t[0], int(t[1:])  # int() also validates the residue number
         if chain not in rmap.seq:
             detail.append(f"{t} (no chain {chain}; chains: {','.join(rmap.chain_order)})")
         else:

@@ -20,9 +20,9 @@ HERE = Path(__file__).resolve().parent
 
 def _load(name: str):
     spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
 
 
@@ -47,7 +47,7 @@ def build(df: pd.DataFrame | None = None, input_column: str = COLUMN, **flags):
     })
     df = table() if df is None else df
     ctx = ManifestCtx(
-        source_df=df, target_df=df, args=args, submission_dir=Path(tempfile.mkdtemp()),
+        source_df=df, target_df=df, args=args, submission_dir=Path(tempfile.mkdtemp()),  # type: ignore[arg-type]
         leaf="seqjoin", tool_creates_table=False, lookup=lambda *_: None,
         write_meta=lambda **_: None,
     )
@@ -92,7 +92,7 @@ def run_script(tmp_path: Path, rows, **env_extra) -> Path:
 
 def collect(df: pd.DataFrame, leaf_dir: Path):
     ctx = CollectCtx(
-        df=df, args=Namespace(force=False), table_name="table1", leaf="seqjoin",
+        df=df, args=Namespace(force=False), table_name="table1", leaf="seqjoin",  # type: ignore[arg-type]
         leaf_dir=leaf_dir, out_dir=leaf_dir, status_col="seqjoin_status",
         path_col="seqjoin_path", parent_table=None, parent_df=pd.DataFrame(),
         lookup=lambda *_: None, creates_table=False, default_input_column=COLUMN,
@@ -330,7 +330,7 @@ def test_header_only_and_empty_tsv_are_error_rows(tmp_path):
 
 
 
-def collect_tsv(tmp_path: Path, text: str) -> dict:
+def collect_tsv(tmp_path: Path, text: str | bytes) -> dict:
     leaf = tmp_path / "seqjoin"
     (leaf / ".submissions" / "00").mkdir(parents=True)
     (leaf / ".submissions" / "00" / "d1.tsv").write_bytes(text.encode() if isinstance(text, str) else text)

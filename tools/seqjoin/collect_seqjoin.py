@@ -61,7 +61,7 @@ def collect_seqjoin(ctx: CollectCtx) -> CollectEach:
         data = {c: row.get(c) or None for c in COLUMNS}
         # A task killed mid-write can leave a cut last field, so a complete file ends in a newline.
         if status == "OK" and text.endswith("\n") and _consistent(*data.values()):
-            data["design_chain_index"], data["design_copies"] = int(data["design_chain_index"]), int(data["design_copies"])
+            data["design_chain_index"], data["design_copies"] = int(data["design_chain_index"]), int(data["design_copies"])  # type: ignore[arg-type]
             yield Collected(status=status, data=data)
         else:
             yield _error("error: inconsistent tsv" if status == "OK" else status)

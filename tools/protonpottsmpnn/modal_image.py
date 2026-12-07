@@ -91,8 +91,8 @@ def image() -> modal.Image:
         # a design call imports flaml/xgboost/lightgbm/scikit-learn.
         .run_commands(
             f"pip install -e {PROTON_DIR}/foundry -r {PROTON_DIR}/requirements-extra.txt",
-            f"python -P -c \"import mpnn, inspect; assert 'protonpottsmpnn' in "
-            f"inspect.getfile(mpnn).lower(), inspect.getfile(mpnn)\"",
+            "python -P -c \"import mpnn, inspect; assert 'protonpottsmpnn' in "
+            "inspect.getfile(mpnn).lower(), inspect.getfile(mpnn)\"",
         )
         # HBPLUS: compile the tarball you vendored. hbplus ships a plain Makefile.
         .add_local_file(str(VENDOR_HBPLUS), "/tmp/hbplus.tar.gz", copy=True)
