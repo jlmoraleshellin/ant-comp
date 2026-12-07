@@ -22,6 +22,9 @@ residues that sit outside the polymer run or lack backbone atoms.
 
 -i/--input-column is required (there is no default structure column).
 
+Designs are packed into tasks (--designs-per-task): reading and writing one structure
+is a fraction of a second, while a container cold start costs seconds.
+
 Usage:
     sapia run chainsel outputs/RUN --table table -i boltz_path --chains E:A
     sapia run chainsel outputs/RUN --table table -i boltz_path \
@@ -51,6 +54,7 @@ class ChainselArgs(CommonArgs):
     renumber_from: str
     out_format: str
     keep_het: bool
+    designs_per_task: int
 
 
 def add_run_chainsel_args(parser: ArgumentParser) -> None:
@@ -99,6 +103,14 @@ def add_run_chainsel_args(parser: ArgumentParser) -> None:
         "Other protonation names (HSD, HSE, HSP, TYM, ARN, HIN) are not recognised "
         "and are stripped.",
     )
+    parser.add_argument(
+        "--designs-per-task",
+        type=int,
+        default=100,
+        help="Designs written per task (default 100). One structure takes a fraction "
+        "of a second, so this exists to amortise the container cold start, not the "
+        "computation. Lower it for more parallelism.",
+    )
 
 
 def _request(args: ChainselArgs, split: str) -> Request:
@@ -124,6 +136,8 @@ def _check_input_column(ctx: ManifestCtx[ChainselArgs]) -> str:
 def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, ...]]:
     ctx.args.gpus_per_task = 0  # CPU-only tool
     args = ctx.args
+    if args.designs_per_task < 1:
+        raise ValueError("--designs-per-task must be >= 1.")
     raw_split = args.split.strip()
     # A split spec with {expr} islands is parsed per design; any other is checked once.
     templated = "{" in raw_split
@@ -134,7 +148,7 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
         static = _request(args, raw_split)
     column = _check_input_column(ctx)
 
-    rows: list[tuple[str, ...]] = []
+    members: list[tuple[str, ...]] = []
     for name in ctx.ready.index:
         name = cast(str, name)
         src = Path(str(ctx.ready.at[name, column]))
@@ -149,13 +163,31 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
                 req = _request(args, text)
             except ValueError as e:
                 raise ValueError(f"design {name!r}: {e}") from None
-        rows.append(
+        # The three specs ride per DESIGN, because a {expr} island resolves per row.
+        members.append(
             (
                 name,
                 str(volume_path(src)),
                 req.chains_spec,
                 req.split_spec,
                 req.renumber_from_spec,
+            )
+        )
+
+    # One sub-manifest per task; the flags below are constant for the run and ride in
+    # the manifest row, --renumber last so no field there is ever empty.
+    tasks_dir = ctx.submission_dir / "chainsel_tasks"
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    x = args.designs_per_task
+    rows: list[tuple[str, ...]] = []
+    for t, i in enumerate(range(0, len(members), x)):
+        task_file = tasks_dir / f"task_{t}.tsv"
+        with open(task_file, "w") as f:
+            for member in members[i : i + x]:
+                f.write("\t".join(member) + "\n")
+        rows.append(
+            (
+                str(volume_path(task_file)),
                 args.out_format,
                 "1" if args.keep_het else "0",
                 "1" if args.renumber else "0",

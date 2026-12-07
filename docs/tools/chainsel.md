@@ -69,7 +69,9 @@ A column that does not apply, and every column of an error row, is NA — never 
 
 ## How the array is distributed
 
-One design is one task, CPU-only and a second or so of gemmi. Raise `-C` on a wide table.
+CPU-only, and a fraction of a second of gemmi per design, so the cost is mostly per-task overhead. `--designs-per-task` (default 100) packs that many designs into one task, run in series. Lower it for more parallelism; raise `-C` to run more tasks at once.
+
+A design that errors — an absent chain, a cut that does not tile — is an error row and the rest of its batch still runs.
 
 ## Example
 

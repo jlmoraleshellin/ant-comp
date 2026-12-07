@@ -2,7 +2,7 @@
 
 import modal
 
-RESOURCES = {"cpu": 1, "memory": "1G", "timeout": "00:10:00"}
+RESOURCES = {"cpu": 1, "memory": "1G", "timeout": "00:30:00"}
 
 
 def image() -> modal.Image:

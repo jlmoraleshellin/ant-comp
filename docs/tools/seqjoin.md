@@ -50,14 +50,16 @@ The design chains are `design_chain_index` .. `design_chain_index + design_copie
 
 ## How the array is distributed
 
-One design is one task, and the task is bash and awk — no GPU, no model, about a second each. The cost is per-task overhead, not compute, so on a wide table raise `-C` (e.g. `-C 400`) to run many at once rather than queueing them.
+The task is bash and awk — no GPU, no model, a few microseconds per design — so the cost is entirely per-task overhead. `--designs-per-task` (default 500) packs that many designs into one task, run in series, which is what keeps a 5000-row table to ten containers instead of five thousand. Lower it for more parallelism; raise `-C` to run more tasks at once.
+
+A design whose sequence is rejected is an error row and the rest of its batch still runs.
 
 ## Example
 
 ```bash
 # a binder table from proteinmpnn, folded against a C3 target
 sapia run seqjoin outputs/RUN --table table2 -i proteinmpnn_sequence \
-    --prepend T,T,T -C 400
+    --prepend T,T,T
 sapia collect seqjoin outputs/RUN --table table2
 
 # then fold the complex, not the binder

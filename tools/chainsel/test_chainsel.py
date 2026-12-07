@@ -85,11 +85,30 @@ def work(tmp_path):
     return tmp_path
 
 
+PER_DESIGN_FLAGS = ("--chains", "--split", "--renumber-from")
+
+
+def task_file(work: Path, *lines: tuple[str, ...]) -> Path:
+    """A sub-manifest of name<TAB>src<TAB>chains<TAB>split<TAB>renumber-from lines."""
+    path = work / "task_0.tsv"
+    path.write_text("".join("\t".join(line) + "\n" for line in lines))
+    return path
+
+
 def run_worker(work: Path, src: str, *flags: str, fmt: str = "pdb"):
-    """Run the worker in-process; return (result row as dict, output path)."""
-    out, tsv = work / f"out.{fmt}", work / "out.tsv"
-    argv = ["chainsel_worker.py", "--name", "d1", "--src", str(work / src), *flags,
-            "--out-format", fmt, "--out", str(out), "--result-tsv", str(tsv)]
+    """Run the worker in-process on a one-design batch; return (result row, output path)."""
+    specs = dict.fromkeys(PER_DESIGN_FLAGS, "")
+    task_flags, rest = [], list(flags)
+    while rest:
+        flag = rest.pop(0)
+        if flag in specs:
+            specs[flag] = rest.pop(0)
+        else:
+            task_flags.append(flag)
+    task = task_file(work, ("d1", str(work / src), *(specs[f] for f in PER_DESIGN_FLAGS)))
+    out, tsv = work / f"d1.{fmt}", work / "d1.tsv"
+    argv = ["chainsel_worker.py", "--task-file", str(task), *task_flags,
+            "--out-format", fmt, "--out-dir", str(work)]
     old = sys.argv
     sys.argv = argv
     try:
@@ -261,7 +280,7 @@ def test_renumber_from_numbers_each_source_chain_and_checks_length(work):
 
 
 def test_absent_chain_is_an_error_row_and_no_file(work):
-    (work / "out.pdb").write_text("stale")  # a leftover must not survive an error
+    (work / "d1.pdb").write_text("stale")  # a leftover must not survive an error
     row, out = run_worker(work, "multi.pdb", "--chains", "A,Z")
     assert row["status"] == "error: chain Z not in multi.pdb (have: A,B,C,D)"
     assert (row["path"], row["n_chains"], row["n_res"], row["chains"], row["n_atoms"]) == ("",) * 5
@@ -505,9 +524,9 @@ def test_task_script_runs_the_worker_as_a_script(tmp_path):
     src.write_text(MULTI)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    fields = ["d1", str(src), "C+A:A", "", "", "pdb", "0", "1"]
+    task = task_file(tmp_path, ("d1", str(src), "C+A:A", "", ""))
     manifest = tmp_path / "manifest.tsv"
-    manifest.write_text("\t".join(fields) + "\n")
+    manifest.write_text("\t".join([str(task), "pdb", "0", "1"]) + "\n")
     env = {
         **os.environ,
         "SAPIA_PRELUDE": str(PRELUDE_PATH),
@@ -526,8 +545,9 @@ def test_task_script_runs_the_worker_as_a_script(tmp_path):
 
 
 def test_task_script_writes_a_fallback_row_when_the_worker_crashes(tmp_path):
+    task = task_file(tmp_path, ("d1", "/dev/null", "A:A", "", ""))
     manifest = tmp_path / "manifest.tsv"
-    manifest.write_text("d1\t/dev/null\tA:A\t\t\tpdb\t0\t0\n")
+    manifest.write_text("\t".join([str(task), "pdb", "0", "0"]) + "\n")
     env = {**os.environ, "SAPIA_PRELUDE": str(PRELUDE_PATH), "SAPIA_SCHEDULER": "modal",
            "SAPIA_TASK_ID": "1", "SAPIA_TOOL_DIR": str(HERE), "PIPELINE_PYTHON": "false"}
     (tmp_path / "out").mkdir()
@@ -554,6 +574,7 @@ def manifest_for(tool, tmp_path, *, input_column="pdb_path", df=None, text=MULTI
     fields = dict(
         input_column=input_column, force=False, table="t1", gpus_per_task=1, chains="",
         split="", renumber=False, renumber_from="", out_format="pdb", keep_het=False,
+        designs_per_task=100,
     )
     args = SimpleNamespace(**{**fields, **flags})
     ctx = ManifestCtx(
@@ -564,19 +585,44 @@ def manifest_for(tool, tmp_path, *, input_column="pdb_path", df=None, text=MULTI
     return tool.build_manifest_fn(ctx), args
 
 
+def shard(row: tuple) -> list[tuple[str, ...]]:
+    """The (name, src, chains, split, renumber-from) lines one manifest row points at."""
+    return [tuple(ln.split("\t")) for ln in Path(row[0]).read_text().splitlines()]
+
+
+def members(rows) -> list[tuple[str, ...]]:
+    return [m for row in rows for m in shard(row)]
+
+
 def test_manifest_rows_are_canonical_and_cpu_only(tool, tmp_path):
     rows, args = manifest_for(tool, tmp_path, chains=" C+A:A , B", renumber_from="C:1-2,A:3-5,B:1-2")
     assert args.gpus_per_task == 0
     assert len(rows) == 1  # d2's file is missing: skipped with a message
-    name, src, chains, split, renumber_from, fmt, keep_het, renumber = rows[0]
-    assert (name, chains, split, renumber_from, fmt, keep_het, renumber) == (
-        "d1", "C+A:A,B:B", "", "C:1-2,A:3-5,B:1-2", "pdb", "0", "0")
-    assert Path(src).is_absolute()
+    task, fmt, keep_het, renumber = rows[0]
+    assert (fmt, keep_het, renumber) == ("pdb", "0", "0")
+    (name, src, chains, split, renumber_from), = members(rows)
+    assert (name, chains, split, renumber_from) == (
+        "d1", "C+A:A,B:B", "", "C:1-2,A:3-5,B:1-2")
+    assert Path(src).is_absolute() and Path(task).is_absolute()
 
 
 def test_manifest_resolves_expr_islands_per_design(tool, tmp_path):
     rows, _ = manifest_for(tool, tmp_path, split="A:1-{n}>D+{n+1}-9>A")
-    assert rows[0][3] == "A:1-3>D+4-9>A"
+    assert members(rows)[0][3] == "A:1-3>D+4-9>A"
+
+
+def test_designs_per_task_splits_the_batch(tool, tmp_path):
+    src = tmp_path / "multi.pdb"
+    src.write_text(MULTI)
+    df = pd.DataFrame({"pdb_path": [str(src)] * 3, "n": 3}, index=["d1", "d2", "d3"])
+    rows, _ = manifest_for(tool, tmp_path, df=df, chains="A", designs_per_task=2)
+    assert [len(shard(r)) for r in rows] == [2, 1]
+    assert [m[0] for m in members(rows)] == ["d1", "d2", "d3"]
+
+
+def test_designs_per_task_must_be_positive(tool, tmp_path):
+    with pytest.raises(ValueError, match="--designs-per-task must be >= 1"):
+        manifest_for(tool, tmp_path, chains="A", designs_per_task=0)
 
 
 @pytest.mark.parametrize(
@@ -668,12 +714,31 @@ def run_task(tmp_path: Path, row: tuple) -> Path:
 
 def test_split_row_through_the_task_script_and_collector(tool, tmp_path):
     rows, _ = manifest_for(tool, tmp_path, text=FUSED, split="A:1-3>D+4-7>A")
-    assert rows[0][2] == "" and rows[0][3] == "A:1-3>D+4-7>A"  # empty chains, non-empty split
+    assert members(rows)[0][2:4] == ("", "A:1-3>D+4-7>A")  # empty chains, non-empty split
     out_dir = run_task(tmp_path, rows[0])
     got = collect(tool, out_dir, pd.DataFrame({"pdb_path": ["x"]}, index=["d1"]))["d1"]
     assert got["chainsel_status"] == "OK" and got["chainsel_chains"] == "A,D"
     assert got["chainsel_chain_n_res"] == "A=4,D=3" and got["chainsel_chain_mean_b"] == "A=1.00,D=0.00"
     assert got["chainsel_cif_ids"] is None and Path(got["chainsel_path"]).is_file()
+
+
+def test_one_bad_design_does_not_abort_the_rest_of_its_shard(tool, tmp_path):
+    """A shard runs designs in series, so an error row must not cost its batch mates."""
+    src = tmp_path / "multi.pdb"
+    src.write_text(MULTI)
+    task = task_file(
+        tmp_path,
+        ("d1", str(src), "A", "", ""),
+        ("d2", str(src), "Z", "", ""),  # chain Z is absent from the structure
+        ("d3", str(src), "B", "", ""),
+    )
+    out_dir = run_task(tmp_path, (str(task), "pdb", "0", "0"))
+    names = ["d1", "d2", "d3"]
+    got = collect(tool, out_dir, pd.DataFrame({"pdb_path": ["x"] * 3}, index=names))
+    assert got["d1"]["chainsel_status"] == "OK" and got["d3"]["chainsel_status"] == "OK"
+    assert got["d2"]["chainsel_status"].startswith("error: chain Z not in")
+    assert got["d2"]["chainsel_path"] == "" and got["d2"]["chainsel_n_res"] is None
+    assert Path(got["d1"]["chainsel_path"]).is_file()
 
 
 def test_cif_row_with_chain_named_NA_survives_collect(tool, tmp_path):
@@ -751,7 +816,7 @@ def test_modal_image_pins_gemmi_exactly():
 def test_worker_logs_the_gemmi_version_to_stdout_only(work, capsys):
     row, out = run_worker(work, "multi.pdb", "--chains", "A")
     assert f"gemmi {gemmi.__version__}" in capsys.readouterr().out
-    assert gemmi.__version__ not in (work / "out.tsv").read_text() and row["status"] == "OK"
+    assert gemmi.__version__ not in (work / "d1.tsv").read_text() and row["status"] == "OK"
     assert gemmi.__version__ not in out.read_text()
 
 
@@ -829,8 +894,8 @@ def test_stripped_backbone_residues_are_reported_on_stdout_only(work, capsys):
     assert "stripped 3 residue(s) with backbone atoms outside the recognised set: HSD x2, HSE x1" in say
     # the status, the counts and the files are exactly what they were without the message
     assert row["status"] == "OK" and (row["n_res"], row["n_atoms"]) == ("2", "8")
-    assert "residue(s)" not in (work / "out.tsv").read_text() and "residue(s)" not in out.read_text()
-    assert (work / "out.tsv").read_text().splitlines()[0] == "name\tstatus\tpath\tn_chains\tn_res\tchains\tn_atoms"
+    assert "residue(s)" not in (work / "d1.tsv").read_text() and "residue(s)" not in out.read_text()
+    assert (work / "d1.tsv").read_text().splitlines()[0] == "name\tstatus\tpath\tn_chains\tn_res\tchains\tn_atoms"
     run_worker(work, "h.pdb", "--chains", "A", "--keep-het")  # nothing is stripped now
     assert "stripped" not in capsys.readouterr().out
     run_worker(work, "multi.pdb", "--chains", "A")  # a ligand and a water carry no backbone
@@ -990,7 +1055,7 @@ def test_kept_outside_the_polymer_run_is_reported_on_stdout(work, capsys, name, 
     say = capsys.readouterr().out
     lines = [ln for ln in say.splitlines() if KEPT_MSG in ln]
     assert row["status"] == "OK", row["status"]  # the status, TSV and files are as before
-    assert KEPT_MSG not in (work / "out.tsv").read_text() and "kept 1" not in out.read_text()
+    assert KEPT_MSG not in (work / "d1.tsv").read_text() and "kept 1" not in out.read_text()
     if want is None:
         assert lines == [], lines
     else:
@@ -1033,7 +1098,7 @@ def test_an_unmodelled_protonation_residue_in_a_kept_source_is_not_refused(work)
 
 def test_quoted_entity_ids_in_a_kept_source_are_compared_unquoted(work):
     run_worker(work, "multi.pdb", "--chains", "A,B", fmt="cif")
-    doc = gemmi.cif.read(str(work / "out.cif"))
+    doc = gemmi.cif.read(str(work / "d1.cif"))
     block = doc.sole_block()
     ids = {"1": "E 1", "2": "E 2"}  # a space forces gemmi to quote them when written
     for cat, tag in (("_entity.", "id"), ("_entity_poly.", "entity_id"), ("_entity_poly_seq.", "entity_id"),

@@ -28,7 +28,7 @@ seqjoin answers no scientific question and carries no threshold: it builds the p
 
 ```bash
 sapia run seqjoin <run_dir> -t table1 -i atomium_sequence --prepend <target sequence>
-sapia run seqjoin <run_dir> -t table1 -i <fused sequence column> --prepend T,T,T --copies 3 -C 400
+sapia run seqjoin <run_dir> -t table1 -i <fused sequence column> --prepend T,T,T --copies 3
 sapia collect seqjoin <run_dir> -t table1
 ```
 
@@ -38,9 +38,10 @@ sapia collect seqjoin <run_dir> -t table1
 | `--prepend` | `""` | Comma-separated literal chains placed before the design, in order. Whitespace around a chain is stripped. |
 | `--append` | `""` | The same, placed after the design. |
 | `--copies` | `1` | Consecutive copies of the row's own chain. |
-| `-C/--max-concurrent` | `40` (framework) | Each design is one task (one container on Modal) of a second of string work, so pass a larger value for a wide table (the tool's docstring gives `-C 400`); on Modal an over-large value queues against a plan cap shared with the group (not verified here). |
+| `--designs-per-task` | `500` | Designs packed into one task, run in series. The work is a few microseconds of awk per design, so this amortises the container cold start, not the computation; a 5000-row table is ten tasks. A design whose sequence is rejected is an error row and its batch mates still run. |
+| `-C/--max-concurrent` | `40` (framework) | Tasks run at once, not designs — with the default `--designs-per-task` a wide table rarely needs more. On Modal an over-large value queues against a plan cap shared with the group (not verified here). |
 
-Refused at submit (nothing queued): a fixed chain outside the alphabet, including an empty element (`T,,T`) and a trailing comma (`T,`); `--copies < 1`; none of `--prepend`, `--append` or `--copies > 1` (it would only copy the column); more than 26 chains in total; a design cell containing an INTERIOR tab, newline or carriage return (the cell is stripped first, so a trailing newline from a FASTA-derived column is fine); a missing `-i` column.
+Refused at submit (nothing queued): `--designs-per-task < 1`; a fixed chain outside the alphabet, including an empty element (`T,,T`) and a trailing comma (`T,`); `--copies < 1`; none of `--prepend`, `--append` or `--copies > 1` (it would only copy the column); more than 26 chains in total; a design cell containing an INTERIOR tab, newline or carriage return (the cell is stripped first, so a trailing newline from a FASTA-derived column is fine); a missing `-i` column.
 
 **Migration from the previous interface.** The old flags are now argparse errors.
 

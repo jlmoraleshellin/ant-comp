@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Extract, rename, merge or cut the chains of one structure into a new file.
+"""Extract, rename, merge or cut the chains of a batch of structures into new files.
 
 Reads PDB or mmCIF (gemmi), uses the first model only, drops hydrogens and
-alternative conformations, and writes a PDB or mmCIF plus a one-row result TSV
-(errors are recorded as data: a status starting with 'error:', no output file).
+alternative conformations, and writes per design a PDB or mmCIF plus a one-row
+result TSV (errors are recorded as data: a status starting with 'error:', no
+output file, and the rest of the batch still runs).
 
-Usage:
-    python chainsel_worker.py --name d0 --src d0.cif --chains E:A \\
-        --out d0_binder.pdb --result-tsv d0.tsv
+Usage (one task file of name<TAB>src<TAB>chains<TAB>split<TAB>renumber-from lines):
+    python chainsel_worker.py --task-file task_0.tsv --out-dir out
 """
 
 import argparse
@@ -290,48 +290,59 @@ def write_result(
         )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Extract, rename, merge or cut chains.")
-    ap.add_argument("--name", required=True)
-    ap.add_argument("--src", type=Path, required=True, help="PDB or mmCIF.")
-    ap.add_argument("--chains", default="", help="See chainsel_spec.")
-    ap.add_argument("--split", default="", help="See chainsel_spec.")
-    ap.add_argument("--renumber", action="store_true")
-    ap.add_argument("--renumber-from", default="")
-    ap.add_argument("--keep-het", action="store_true")
-    ap.add_argument("--out-format", choices=("pdb", "cif"), default="pdb")
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--result-tsv", type=Path, required=True)
-    args = ap.parse_args()
-    print(f"gemmi {gemmi.__version__}")  # task log only
+class Design(NamedTuple):
+    name: str
+    src: Path
+    chains: str
+    split: str
+    renumber_from: str
 
+
+def read_task_file(path: Path) -> list[Design]:
+    """name<TAB>src<TAB>chains<TAB>split<TAB>renumber-from per design."""
+    designs = []
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) != 5:
+            raise ValueError(
+                f"{path}: line {n} has {len(fields)} field(s), expected 5 "
+                f"(name, src, chains, split, renumber-from)"
+            )
+        designs.append(Design(fields[0], Path(fields[1]), *fields[2:]))
+    return designs
+
+
+def one(d: Design, args: argparse.Namespace, out_dir: Path) -> None:
+    """Write one design's structure and result TSV. Errors are recorded as data."""
     cif = args.out_format == "cif"
-    split = bool(args.split.strip())
+    split = bool(d.split.strip())
     extra = (SPLIT_COLUMNS if split else []) + (CIF_COLUMNS if cif else [])
+    out = out_dir / f"{d.name}.{args.out_format}"
+    result_tsv = out_dir / f"{d.name}.tsv"
     try:
         req = chainsel_spec.parse_request(
-            args.chains, args.split, args.renumber, args.renumber_from, args.out_format
+            d.chains, d.split, args.renumber, d.renumber_from, args.out_format
         )
         strip_het = not args.keep_het
         if split:
-            ex = extract_split(args.src, req.splits, strip_het, cif)
+            ex = extract_split(d.src, req.splits, strip_het, cif)
         else:
-            ex = extract(
-                args.src, req.groups, strip_het, args.renumber, req.starts, cif
-            )
+            ex = extract(d.src, req.groups, strip_het, args.renumber, req.starts, cif)
         if ex.stripped:
             names = ", ".join(f"{n} x{c}" for n, c in sorted(ex.stripped.items()))
             print(
-                f"{args.name}: stripped {sum(ex.stripped.values())} residue(s) with "
+                f"{d.name}: stripped {sum(ex.stripped.values())} residue(s) with "
                 f"backbone atoms outside the recognised set: {names}"
             )
         if ex.promoted:
             print(
-                f"{args.name}: kept {len(ex.promoted)} residue(s) named like protonated amino "
+                f"{d.name}: kept {len(ex.promoted)} residue(s) named like protonated amino "
                 f"acids that sit outside the polymer run or lack backbone atoms: "
                 f"{', '.join(ex.promoted)}"
             )
-        label_chains = write_structure(args.src, args.out, args.out_format, ex)
+        label_chains = write_structure(d.src, out, args.out_format, ex)
         metrics = {
             "n_chains": len(ex.out_ids),
             "n_res": ex.n_res,
@@ -345,18 +356,37 @@ def main() -> None:
             metrics["chain_n_res"] = per_chain(ex.chain_n_res)
             metrics["chain_mean_b"] = per_chain(ex.chain_mean_b, "{:.2f}")
         print(
-            f"{args.name}: wrote {args.out.name} -- {metrics['n_chains']} chain(s) "
+            f"{d.name}: wrote {out.name} -- {metrics['n_chains']} chain(s) "
             f"{metrics['chains']}, {ex.n_res} residues, {ex.n_atoms} atoms"
             + (f", cif ids {ex.cif_ids}" if ex.cif_ids else "")
         )
-        write_result(args.result_tsv, args.name, "OK", str(args.out), metrics, extra)
+        write_result(result_tsv, d.name, "OK", str(out), metrics, extra)
     except Exception as e:  # noqa: BLE001 - errors are recorded as data
-        print(f"{args.name}: ERROR {e}", file=sys.stderr)
+        print(f"{d.name}: ERROR {e}", file=sys.stderr)
         try:  # a half-written file would be read downstream as complete
-            args.out.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
         except OSError:
             pass
-        write_result(args.result_tsv, args.name, f"error: {e}", "", {}, extra)
+        write_result(result_tsv, d.name, f"error: {e}", "", {}, extra)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Extract, rename, merge or cut chains.")
+    ap.add_argument(
+        "--task-file",
+        type=Path,
+        required=True,
+        help="name<TAB>src<TAB>chains<TAB>split<TAB>renumber-from per design.",
+    )
+    ap.add_argument("--renumber", action="store_true")
+    ap.add_argument("--keep-het", action="store_true")
+    ap.add_argument("--out-format", choices=("pdb", "cif"), default="pdb")
+    ap.add_argument("--out-dir", type=Path, required=True)
+    args = ap.parse_args()
+    print(f"gemmi {gemmi.__version__}")  # task log only
+
+    for d in read_task_file(args.task_file):
+        one(d, args, args.out_dir)
 
 
 if __name__ == "__main__":

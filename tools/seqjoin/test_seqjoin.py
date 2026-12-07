@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import resource
+import tempfile
 import subprocess
 import sys
 from argparse import Namespace
@@ -42,16 +43,28 @@ def table(column: str = COLUMN, designs: dict | None = None) -> pd.DataFrame:
 def build(df: pd.DataFrame | None = None, input_column: str = COLUMN, **flags):
     args = Namespace(**{
         "input_column": input_column, "force": False, "gpus_per_task": 1,
-        "prepend": "", "append": "", "copies": 1, **flags,
+        "prepend": "", "append": "", "copies": 1, "designs_per_task": 500, **flags,
     })
     df = table() if df is None else df
     ctx = ManifestCtx(
-        source_df=df, target_df=df, args=args, submission_dir=Path("."), leaf="seqjoin",
-        tool_creates_table=False, lookup=lambda *_: None, write_meta=lambda **_: None,
+        source_df=df, target_df=df, args=args, submission_dir=Path(tempfile.mkdtemp()),
+        leaf="seqjoin", tool_creates_table=False, lookup=lambda *_: None,
+        write_meta=lambda **_: None,
     )
     rows = run_seqjoin.build_seqjoin_manifest(ctx)
     assert args.gpus_per_task == 0
     return rows
+
+
+def shards(rows) -> list[list[tuple[str, ...]]]:
+    """The (name, sequence) pairs each manifest row's sub-manifest holds."""
+    return [
+        [tuple(ln.split("\t")) for ln in Path(r[0]).read_text().splitlines()] for r in rows
+    ]
+
+
+def members(rows) -> list[tuple[str, ...]]:
+    return [m for shard in shards(rows) for m in shard]
 
 
 def _cap_memory():
@@ -87,10 +100,13 @@ def collect(df: pd.DataFrame, leaf_dir: Path):
     return by_design(collect_seqjoin.collect_seqjoin)(ctx)
 
 
-def raw(tmp_path: Path, rows, **env_extra) -> dict:
-    """Hand-written manifest rows through the script and the collector."""
-    out = run_script(tmp_path, rows, **env_extra)
-    return collect(table(designs={r[0]: "MKV" for r in rows}), out)
+def raw(tmp_path: Path, lines, prepend="TT", append="", copies="1", **env_extra) -> dict:
+    """A hand-written sub-manifest and flag tail through the script and the collector."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    task_file = tmp_path / "task_0.tsv"
+    task_file.write_text("".join("\t".join(m) + "\n" for m in lines))
+    out = run_script(tmp_path, [(str(task_file), prepend, append, copies)], **env_extra)
+    return collect(table(designs={m[0]: "MKV" for m in lines}), out)
 
 
 def assemble(tmp_path: Path, df: pd.DataFrame | None = None, **flags) -> dict:
@@ -132,12 +148,27 @@ def test_prepend_with_three_copies(tmp_path):
 
 def test_manifest_row_and_single_prepend(tmp_path):
     rows = build(prepend="TT", append="")
-    assert rows[0] == ("d1", "MKV", "TT", "", "1")
+    assert len(rows) == 1 and rows[0][1:] == ("TT", "", "1")
+    assert members(rows) == [("d1", "MKV"), ("d2", "GGSGGW")]
     assert assemble(tmp_path, prepend="TT")["d2"]["seqjoin_sequence"] == "TT/GGSGGW"
 
 
+def test_designs_per_task_splits_the_batch(tmp_path):
+    df = table(designs={f"d{i}": "MKV" for i in range(5)})
+    rows = build(df, prepend="TT", designs_per_task=2)
+    assert [len(shard) for shard in shards(rows)] == [2, 2, 1]
+    got = collect(df, run_script(tmp_path, rows))
+    assert all(got[name]["seqjoin_sequence"] == "TT/MKV" for name in df.index)
+
+
+def test_one_bad_design_does_not_abort_the_rest_of_its_shard(tmp_path):
+    got = raw(tmp_path, [("a", "MKV"), ("b", "MKXV"), ("c", "GGS")])
+    assert got["a"]["seqjoin_status"] == "OK" and got["c"]["seqjoin_status"] == "OK"
+    assert got["b"]["seqjoin_status"].startswith("error: invalid design sequence")
+
+
 def test_chain_cap(tmp_path):
-    assert len(build(prepend=",".join(["T"] * 25))) == 2  # 25 + 1 design = 26
+    assert len(members(build(prepend=",".join(["T"] * 25)))) == 2  # 25 + 1 design = 26
     with pytest.raises(ValueError, match="27 chains"):
         build(prepend=",".join(["T"] * 26))
     with pytest.raises(ValueError, match="at most 26"):
@@ -179,7 +210,7 @@ def test_blank_or_interior_space_design_is_an_error_row(tmp_path, cell):
 
 @pytest.mark.parametrize("cell", ["MKV\n", "MKV\t", "MKV\r\n", "\tMKV \n"])
 def test_trailing_control_characters_are_stripped_not_refused(cell):
-    assert [r[1] for r in build(table(designs={"d1": cell}), prepend="TT")] == ["MKV"]
+    assert [m[1] for m in members(build(table(designs={"d1": cell}), prepend="TT"))] == ["MKV"]
 
 
 @pytest.mark.parametrize("char", ["\t", "\n", "\r"])
@@ -189,28 +220,28 @@ def test_design_cell_with_tab_or_newline_is_a_submit_error(char):
 
 
 @pytest.mark.parametrize(
-    "row",
+    "lines, copies",
     [
-        ("d1", "MKV", "TT", "", "VV"),  # non-numeric copies
-        ("d1", "MKV", "TT", "", ""),  # empty copies
-        ("d1", "MKV", "TT", "", "0"),
-        ("d1", "MKV", "TT", "", "999999999"),
-        ("d1", "MK\tV", "TT", "", "1"),  # a tab inside a cell shifts the fields
-        ("d1", "MKV", "TT"),  # truncated line
-        ("d1", "MKV", "TT", "", "1", ""),  # a trailing empty field
-        ("d1", "MKV", "TT", "", "27"),  # above the 26-chain cap
-        ("d1", "MKV", "TT", "", "100"),
-        ("d1", "MKV", "TT", "", "012"),  # the builder never emits a leading zero; busybox awk reads it as octal
+        ([("d1", "MKV")], "VV"),  # non-numeric copies
+        ([("d1", "MKV")], ""),  # empty copies (a truncated manifest row cuts to this)
+        ([("d1", "MKV")], "0"),
+        ([("d1", "MKV")], "999999999"),
+        ([("d1", "MKV")], "27"),  # above the 26-chain cap
+        ([("d1", "MKV")], "100"),
+        ([("d1", "MKV")], "012"),  # the builder never emits a leading zero; busybox awk reads it as octal
+        ([("d1", "MK\tV")], "1"),  # a tab inside a cell shifts the fields
+        ([("d1",)], "1"),  # truncated sub-manifest line
+        ([("d1", "MKV", "")], "1"),  # a trailing empty field
     ],
 )
-def test_malformed_manifest_line_is_an_error_row_not_a_hang(tmp_path, row):
-    got = raw(tmp_path, [row])["d1"]
+def test_malformed_manifest_line_is_an_error_row_not_a_hang(tmp_path, lines, copies):
+    got = raw(tmp_path, lines, copies=copies)["d1"]
     assert got["seqjoin_status"] == "error: malformed manifest line"
     assert all(got[f"seqjoin_{c}"] is None for c in FOUR)
 
 
 def test_copies_at_the_cap(tmp_path):
-    got = raw(tmp_path, [("d1", "MKV", "", "", "26")])["d1"]
+    got = raw(tmp_path, [("d1", "MKV")], prepend="", copies="26")["d1"]
     assert got["seqjoin_design_copies"] == 26
     assert got["seqjoin_chain_lens"] == ",".join(["3"] * 26)
 
@@ -218,7 +249,7 @@ def test_copies_at_the_cap(tmp_path):
 def test_non_ascii_design_straddling_byte_40_does_not_break_collect(tmp_path):
     cell = "M" * 39 + "\u00e9" * 3
     for i, loc in enumerate(("C", "C.UTF-8")):  # bytewise and char-wise substr
-        got = raw(tmp_path / str(i), [("d1", cell, "TT", "", "1")], LC_ALL=loc)["d1"]
+        got = raw(tmp_path / str(i), [("d1", cell)], LC_ALL=loc)["d1"]
         assert got["seqjoin_status"].startswith("error: invalid design sequence"), loc
         assert got["seqjoin_sequence"] is None
 
@@ -230,6 +261,8 @@ def test_refusals():
         build(prepend="TT", copies=0)
     with pytest.raises(ValueError, match="--copies must be >= 1"):
         build(copies=-1)
+    with pytest.raises(ValueError, match="--designs-per-task must be >= 1"):
+        build(prepend="TT", designs_per_task=0)
 
 
 def test_missing_input_column_names_it_and_lists_sequence_columns():
@@ -240,12 +273,12 @@ def test_missing_input_column_names_it_and_lists_sequence_columns():
     assert COLUMN in msg and "atomium_sequence" in msg and "rfd3_seq_hash" in msg
     assert "boltz_plddt" not in msg
     rows = build(df, input_column="atomium_sequence", prepend="TT")
-    assert [r[1] for r in rows] == ["MKV", "GGSGGW"]
+    assert [m[1] for m in members(rows)] == ["MKV", "GGSGGW"]
 
 
 def test_already_ok_rows_are_not_resubmitted():
     df = table().assign(seqjoin_status=["OK", "error: x"])
-    assert [r[0] for r in build(df, prepend="TT")] == ["d2"]
+    assert [m[0] for m in members(build(df, prepend="TT"))] == ["d2"]
 
 
 def test_no_tsv_anywhere_is_marked_missing_by_the_framework(tmp_path):
