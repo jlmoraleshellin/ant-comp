@@ -10,19 +10,16 @@
 # One task = one `rfd4-generate` run over the design keys in manifest field 2.
 #
 # No gen_njobs/job_id: upstream derives `seed + job_id`, so a fixed seed with job_id
-# unset gives every task identical designs. The submitter assigns explicit per-task
-# seeds instead.
+# unset gives every task identical designs; the submitter assigns per-task seeds.
 #
 # -u but NOT -e: this script must reach its own file accounting even when
-# rfd4-generate fails, so a failure is counted and visible rather than a task that
-# dies with nothing to collect.
+# rfd4-generate fails, so a failure is counted rather than silently uncollectable.
 set -uo pipefail
 
 source "${SAPIA_PRELUDE:?}"
 sapia_activate
 
-# RFD4_ prefix: a plain assignment to one of bash's special variables fails silently
-# under set -e, with empty .out and .err and no diagnostic anywhere.
+# RFD4_ prefix: assigning one of bash's special variables fails silently under set -e.
 RFD4_GROUP=$(printf '%s' "$SAPIA_LINE" | cut -f1)
 RFD4_KEYS=$(printf '%s' "$SAPIA_LINE" | cut -f2)
 RFD4_TASK=$(printf '%s' "$SAPIA_LINE" | cut -f3)
@@ -50,17 +47,14 @@ echo "  spec:        $RFD4_SPEC"
 echo "  out_dir:     $RFD4_OUT"
 echo "  overrides:   ${RFD4_OVERRIDES:-(none)}"
 
-# A --force rerun keeps the leaf's directory, so a stale *_generated.cif from a longer
-# previous run would be counted and collected as if this run had produced it.
+# A --force rerun keeps the leaf dir, so a stale *_generated.cif would be collected.
 rm -rf "$RFD4_OUT" "$RFD4_GPUMEM_FILE" "$RFD4_ROOT/hydra_outputs"
 mkdir -p "$RFD4_OUT"
 
-# generate.py exits 0 without generating anything when `<out_dir>/../results_*.csv`
-# exists. Nothing in rfproteina writes it, but clearing it removes an exit-0 no-op.
+# generate.py exits 0 without generating when `<out_dir>/../results_*.csv` exists.
 find "$RFD4_ROOT" -maxdepth 1 -name 'results_*.csv' -print -delete 2>/dev/null || true
 
-# hydra.run.dir is ./hydra_outputs and generate.py's load_dotenv() reads the cwd, so
-# run from this task's own directory rather than the submit dir.
+# hydra.run.dir is ./hydra_outputs and load_dotenv() reads the cwd: run from this dir.
 cd "$RFD4_ROOT" || exit 1
 
 export HYDRA_FULL_ERROR=1
@@ -82,9 +76,8 @@ start_gpu_memory_poll() {
 RFD4_POLL_PID=""
 start_gpu_memory_poll
 
-# $RFD4_OVERRIDES must word-split into separate argv entries, but must NOT glob: an
-# ordinary override like `compile_lengths=[128,256]` is a bracket pattern the shell
-# would replace with a matching filename before rfd4-generate saw it.
+# $RFD4_OVERRIDES must word-split but NOT glob: `compile_lengths=[128,256]` is a
+# bracket pattern the shell would replace with a matching filename.
 set -f
 
 RFD4_T0=$(date +%s)
@@ -113,8 +106,7 @@ count_generated() {
         -name "*_generated.cif$1" 2> /dev/null | wc -l | tr -d ' '
 }
 
-# Upstream logs a failed CIF write as a warning and still exits 0, so the exit code is
-# not proof that anything was written. Count the files.
+# Upstream logs a failed CIF write as a warning and still exits 0, so count the files.
 RFD4_FOUND=$(count_generated "")
 RFD4_COMPRESSED=$(count_generated ".zst")
 

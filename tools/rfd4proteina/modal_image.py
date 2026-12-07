@@ -5,20 +5,15 @@ import modal
 HF_CACHE_DIR = "/hf_cache"
 DATA_DIR = "/data"
 
-# The only PyPI release; upstream `main` is ahead of it and its docs already drift
-# from its code. A bump needs a fresh verification run: the output layout can change.
+# The only PyPI release; a bump needs a fresh verification run (the layout can change).
 RFD4_VERSION = "0.0.3"
-# cu126 is the conservative choice: CUDA 13 wheels need a much newer host driver and
-# Modal's was never verified. On a kernel/driver mismatch try all-cuda13 / cu130.
+# cu126: CUDA 13 wheels need a newer host driver than Modal's was verified for.
 RFD4_EXTRA = "all-cuda12"
 TORCH_BACKEND = "cu126"
-# Every residue number this tool reports is a label_seq_id *because* atomworks parses
-# with `use_author_fields=False` (io/utils/io_utils.py), verified in 3.0.4 only.
-# rfd4-proteina asks for a >=3.0.4,<4 range, so without this pin a rebuild could
-# silently invalidate src_map, renumber_offset and every preserved count.
+# Pinned because 3.0.4 parses with use_author_fields=False, which is WHY every residue
+# number here is a label_seq_id; a bump silently invalidates src_map and the counts.
 ATOMWORKS_VERSION = "3.0.4"
-# The Dockerfile's security pins: the base image's pip and certifi still trust a CA
-# compromised in Oct 2026. Mirrored from the repo, not independently verified.
+# The Dockerfile's security pins (a CA compromised Oct 2026); mirrored, not verified.
 PIP_WHEEL_URL = (
     "https://files.pythonhosted.org/packages/3f/06/"
     "3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/"
@@ -29,14 +24,11 @@ UV_MIN_VERSION = "0.13.4"
 CERTIFI_FLOOR = "certifi>=2026.10.19"
 CONSTRAINTS_FILE = "/tmp/rfd4-constraints.txt"
 
-# build-essential: torch.compile compiles C++/CUDA glue at RUN time, not build time.
-# The libx* packages are OpenBabel's dlopen dependencies; without them its plugins
-# fail and the error surfaces as an unrelated tuple-unpacking bug frames away.
+# build-essential: torch.compile builds C++/CUDA glue at RUN time. libx*: OpenBabel's
+# dlopen deps, whose absence surfaces as an unrelated tuple-unpacking error.
 APT_PACKAGES = ("ca-certificates", "build-essential", "libxrender1", "libx11-6", "libxext6")
 
-# Upstream publishes no runtime and no VRAM figure beyond ">=40 GB recommended,
-# smallest tested A100-40GB". Modal's "A100" is the 40 GB part; the timeout is a
-# guard, not an estimate.
+# Upstream publishes no runtime or VRAM figure; the timeout is a guard, not an estimate.
 RESOURCES = {"gpu": "A100", "cpu": 8, "memory": "48G", "timeout": "04:00:00"}
 
 _INSTALL = (
@@ -47,8 +39,7 @@ _INSTALL = (
     f'"atomworks[ml,openbabel]=={ATOMWORKS_VERSION}"'
 )
 
-# These checks fail the BUILD, where a bad resolution is cheap to see; without them it
-# first shows up on a task that has already reserved a GPU.
+# Fail the BUILD, where a bad resolution is cheap, not a task already holding a GPU.
 _CHECK_IMPORTS = (
     'python -c "import torch, atomworks, rfproteina, rfd4_proteina; '
     "from openbabel import pybel; "
@@ -61,9 +52,7 @@ _CHECK_ATOMWORKS_PIN = (
     f"f'atomworks {{v}} installed, expected {ATOMWORKS_VERSION}'; "
     "print('atomworks', v)\""
 )
-# Reported, never fatal: rfproteina swallows this import failure at DEBUG level, so a
-# missing fused kernel is a slowdown rather than an error, and the check may itself
-# need a GPU the builder does not have.
+# Never fatal: a missing fused kernel only slows things, and the builder may lack a GPU.
 _CHECK_CUEQUIVARIANCE = (
     'python -c "import cuequivariance_torch; print(\'CUEQ_IMPORT: ok\')" '
     "|| echo 'CUEQ_IMPORT: FAILED on the CPU builder - see the task log'"
@@ -75,9 +64,7 @@ _LIST_PINS = (
 
 ENV = {
     "HF_HOME": HF_CACHE_DIR,
-    # configs/inference.yaml interpolates ${oc.env:DATA_PATH} for the NATIVE
-    # checkpoint path: unread while hf_ckpt_path is set, a Hydra resolution failure
-    # the moment someone passes hf_ckpt_path=null.
+    # Unread while hf_ckpt_path is set; Hydra fails to resolve it the moment that is null.
     "DATA_PATH": DATA_DIR,
     "PYTHONNOUSERSITE": "1",
     "TMOL_DISABLE_WHEEL_FETCH": "1",
@@ -108,6 +95,5 @@ def image() -> modal.Image:
     )
 
 
-# The Inductor cache deliberately stays in the container's /tmp: sharing a compile
-# cache between concurrent containers is worse than paying the warm-up.
+# Inductor cache stays in the container /tmp: sharing it is worse than the warm-up.
 VOLUMES = {HF_CACHE_DIR: "sapia-rfd4proteina-hf"}

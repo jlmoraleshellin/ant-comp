@@ -21,8 +21,7 @@ TOOL = Tool(
         "--shard-size rows per task). PDB input columns are not converted."
     ),
     default_script=str(Path(__file__).parent / "rfd4proteina.sh"),
-    # Not a forgotten default: a root run reads no column. Must equal NO_INPUT_COLUMN in
-    # run_rfd4proteina.py.
+    # A root run reads no column. Must equal NO_INPUT_COLUMN in run_rfd4proteina.py.
     default_input_column=NO_INPUT_COLUMN,
     build_manifest_fn=build_rfd4proteina_manifest,
     add_run_args_fn=add_run_rfd4proteina_args,

@@ -312,12 +312,9 @@ def _tool_overrides(args: RFD4ProteinaArgs) -> list[str]:
     return [
         # quickstart composes NO metrics group and runs eagerly (compile_lengths: null).
         "inference_experiment=quickstart",
-        # Belt and braces if a caller swaps the experiment: refolding metrics would
-        # need an AF2/AF3/OpenFold3 runtime this tool does not carry.
+        # If a caller swaps the experiment: refolding needs a runtime this tool lacks.
         "metrics_tags=[]",
-        # Upstream's default is true, which silently skips any design whose
-        # *_generated.cif already exists and still reports success. prosapia's
-        # --force/label rules own the rerun contract.
+        # Upstream defaults true and skips an existing *_generated.cif; --force owns it.
         "skip_existing=false",
         # The collector reads plain CIF with gemmi; .cif.zst would need a decoder.
         "compress_outputs=false",
@@ -416,8 +413,7 @@ def _build_root(
     raw_spec = _load_spec(spec_path)
     examples = _examples(raw_spec)
 
-    # The key rides in the comma-joined `subset_to_examples` field and the collector's
-    # `{key}_[0-9]*` glob, so a comma or a glob character would corrupt both.
+    # The key rides in subset_to_examples and a `{key}_[0-9]*` glob: no comma, no glob char.
     for key in examples:
         if not _DESIGN_KEY.match(key):
             raise ValueError(f"design key {key!r} must match [A-Za-z0-9_]+")
@@ -426,10 +422,7 @@ def _build_root(
         wanted = [k.strip() for k in args.designs.split(",") if k.strip()]
         examples = {k: examples[k] for k in wanted if k in examples}
 
-    # {expr} islands resolve up the table lineage, which a root run does not have.
-    # Upstream would receive the braces verbatim and fail far from the cause, after
-    # the containers have started, so refuse here (as rfdiffusion3 does). Checked
-    # BEFORE --contig is folded in, so each source is named on its own account.
+    # A root run has no lineage for an island; checked before --contig is folded in.
     flagged = ["--spec"] if tree_has_placeholder(examples) else []
     flagged += [
         flag
@@ -484,8 +477,7 @@ def _build_root(
     _write_submission_meta(
         ctx, mode="root", tasks_root=str(tasks_root), tasks=task_meta
     )
-    # A root run has no parent table for collect to iterate; the group names are the only
-    # thing it can key off, and the framework reads them from the LEAF sidecar.
+    # A root run has no parent table: collect keys off the group names in the LEAF sidecar.
     ctx.write_meta(root_designs=_union_root_designs(ctx, groups))
 
     print(
@@ -509,8 +501,6 @@ def _build_child(
 
     instantiated: dict[str, dict] = {}
     row_meta: dict[str, dict[str, Any]] = {}
-    # ctx.lookup memoises each ancestor frame for the life of the command
-    # (DataManager._lineage_frame), so resolving per row re-parses nothing.
     for name in names:
         key = keys[name]
         resolved = resolve_tree(template, ctx.lookup, name)

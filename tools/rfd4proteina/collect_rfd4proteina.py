@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Collect RFD4-Proteina generations into a child table, one row per generated design.
 
-Targets the prosapia dev API at 08b84ba. The driver (``base_collect.by_design``) walks
-``<leaf>/.submissions/<NN>`` newest first and rebinds ``ctx.out_dir`` to each, so this
-collector only ever looks inside the ONE submission it is handed; a design the handed
+The driver (``base_collect.by_design``) walks ``<leaf>/.submissions/<NN>`` newest
+first and rebinds ``ctx.out_dir`` to each, so this collector only ever looks inside
+the ONE submission it is handed; a design the handed
 submission did not run emits nothing and falls through to an older one. The bookkeeping
 is read from ``<submission>/.rfd4proteina.json``; a leaf written before submission dirs
 is read from the leaf's own ``.meta.json``.
@@ -25,14 +25,12 @@ TASKS_DIRNAME = "tasks"
 SAMPLES_SUBPATH = ("out", "inference_samples")
 GENERATED_SUFFIX = "_generated.cif"
 COMPRESSED_SUFFIX = "_generated.cif.zst"
-# Written by run_rfd4proteina.py into the submission dir. Must equal its
-# SUBMISSION_META_NAME (no shared import: the two modules are loaded independently).
+# Must equal run_rfd4proteina.py's SUBMISSION_META_NAME (loaded independently).
 SUBMISSION_META_NAME = ".rfd4proteina.json"
 LEAF_META_NAME = ".meta.json"
 
-# The error-row builder fills this exact list with NA, so a column added to the happy
-# path and forgotten here would be silently dropped from every error row.
-# Every numeric column is a count or an identifier with no "better" direction.
+# The error-row builder fills exactly this list with NA, so a column added to the happy
+# path and forgotten here is silently dropped from every error row.
 SOURCE_COLUMNS = [
     "n_preserved_found",
     "src_map",
@@ -52,27 +50,20 @@ STRUCTURE_COLUMNS = [
     "chain_types",
     "n_atoms",
 ]
-# Where the model invented residues in the designed chain: ``n_generated_segments`` runs
-# of consecutive generated residues, each as 1-based START / END positions along the chain
-# in FILE ORDER (the frame ProteinMPNN's --fixed-positions and ringbuild use), written as
-# ``seg<k>_start`` / ``seg<k>_end`` for k = 1..n_generated_segments and no further. Integers,
-# so a downstream {expr} can use them. Those pairs are NOT in ALL_COLUMNS: how many there
-# are differs per design, so a design with fewer segments simply has no cell for the higher
-# k (an error row has none at all).
+# 1-based seg<k>_start / seg<k>_end along the designed chain in FILE ORDER. Not in
+# ALL_COLUMNS: the count differs per design, so a lower-k design has no higher cell.
 SEGMENT_COUNT_COLUMN = "n_generated_segments"
 ALL_COLUMNS = SOURCE_COLUMNS + STRUCTURE_COLUMNS + [SEGMENT_COUNT_COLUMN, "cif_path"]
 
-# The table round-trips through pd.read_csv with DEFAULT na_values
-# (data_manager.py::read_frame_from_tsv), so any of these written as a literal string
-# comes back as NaN and quietly fails an isin([...]) filter meant to keep those rows.
+# The table round-trips through pd.read_csv with DEFAULT na_values, so any of these
+# written literally comes back NaN and quietly fails an isin([...]) filter.
 PANDAS_NA_STRINGS = frozenset(
     ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND",
      "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"]
 )
 
-# A separator that occurs in no NA token makes every joined value of two or more parts
-# safe BY CONSTRUCTION. "/" fails that test (N/A, n/a, #N/A) and chain ids N and A are
-# ordinary, so the per-chain columns do not use it even though rfdiffusion3_length does.
+# A separator occurring in no NA token is safe by construction. '/' is not (N/A, n/a,
+# #N/A) and chain ids N and A are ordinary, so the per-chain columns avoid it.
 CHAIN_SEP = ";"
 LIST_SEP = ","
 assert not ({"protein", "dna", "rna", "other"} & PANDAS_NA_STRINGS)
@@ -116,11 +107,9 @@ class Residue(NamedTuple):
     src: str
 
 
-# Upstream's SA_SRC labels (transforms/inference_annotations.py), read from the code
-# rather than the docs: "<chain><res_id>" (A17) for a residue taken from the input,
-# "<min>-<max>" (50-120) for one the model invented, "." for unassigned. So a GENERATED
-# residue is any whose label is not of the preserved form -- a designed residue does not
-# simply carry a blank label.
+# Upstream's SA_SRC labels, read from the code not the docs: '<chain><res_id>' (A17)
+# for a preserved residue, '<min>-<max>' (50-120) for an invented one, '.' unassigned.
+# So GENERATED is any label not of the preserved form; it is not simply blank.
 def _is_expandable_label(label: str) -> bool:
     parts = label.split("-")
     return len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit()
@@ -192,8 +181,7 @@ def _parse_residues(cif: Path) -> tuple[list[str], dict[str, list[Residue]], int
     for row in table:
         n_atoms += 1
         comp, src, atom = field(row, _COMP), field(row, _SRC), field(row, _ATOM)
-        # auth ids when present: that is what gemmi writes into the PDB behind
-        # <leaf>_path, so designed_chain names the letter downstream tools will see.
+        # auth ids: that is what gemmi writes into the PDB behind <leaf>_path.
         chain = field(row, _AUTH_CHAIN)
         if chain in _BLANK_LABELS:
             chain = field(row, _LABEL_CHAIN)
@@ -206,9 +194,8 @@ def _parse_residues(cif: Path) -> tuple[list[str], dict[str, list[Residue]], int
             seq = _NO_SEQ_ID
 
         key = (chain, seq, comp)
-        # A repeated atom name is what separates two ADJACENT non-polymer residues that
-        # share chain, seq and comp -- two waters, or two copies of a ligand, which
-        # carry label_seq_id "." and collapse onto the same sentinel seq.
+        # A repeated atom name separates two ADJACENT non-polymer residues sharing chain, seq
+        # and comp -- two waters or two ligand copies, which collapse onto one sentinel seq.
         if key != previous_key or (atom and atom in seen_atoms):
             if chain not in residues:
                 residues[chain] = []
@@ -317,9 +304,8 @@ def _source_mapping(
 
 
 def _read_generated(cif: Path) -> dict[str, Any]:
-    # Plain gemmi on the raw _atom_site loop. Reading these annotations through
-    # atomworks instead would need `import rfproteina.conditions` BEFORE
-    # `atomworks.io.parse`, or every annotation column is silently dropped.
+    # Plain gemmi on the raw _atom_site loop: via atomworks this would need
+    # `import rfproteina.conditions` BEFORE `atomworks.io.parse` or every column is dropped.
     chains, residues, n_atoms = _parse_residues(cif)
     data, designed, generated_per_chain = _designed_chains(chains, residues)
     data.update(_source_mapping(chains, residues))
@@ -339,8 +325,7 @@ def _read_generated(cif: Path) -> dict[str, Any]:
     )
 
     if len(designed) == 1:
-        # The WHOLE chain, which is what a predictor folds; designed_generated is the
-        # invented part, smaller by the motif length for a scaffold.
+        # The WHOLE chain a predictor folds; designed_generated is the invented part.
         index = chains.index(designed[0])
         data["designed_length"] = lengths[index]
         data["designed_sequence"] = sequences[index]
@@ -351,8 +336,7 @@ def _read_generated(cif: Path) -> dict[str, Any]:
             data[f"seg{k}_start"] = start
             data[f"seg{k}_end"] = end
     else:
-        # Zero or several designed chains: there is no single binder sequence to hand
-        # to seqjoin, and picking one would be worse than saying nothing.
+        # Zero or several designed chains: no single binder sequence to name.
         data["designed_length"] = pd.NA
         data["designed_sequence"] = pd.NA
         data["designed_generated"] = pd.NA
@@ -361,9 +345,8 @@ def _read_generated(cif: Path) -> dict[str, Any]:
 
 
 def _write_pdb(cif: Path) -> Path:
-    # Deliberately not prosapia.utils.ensure_pdb: its cache is keyed by SOURCE PATH, so
-    # a CIF rewritten at the same path would get the PREVIOUS PDB. Writing beside the
-    # CIF avoids the cache.
+    # Not ensure_pdb: its cache keys on SOURCE PATH, so a CIF rewritten at the same path
+    # would return the PREVIOUS PDB. Writing beside the CIF avoids it.
     import gemmi
 
     destination = cif.with_name(cif.name[: -len(".cif")] + ".pdb")
@@ -374,13 +357,9 @@ def _write_pdb(cif: Path) -> Path:
 
 
 def _count_pdb_atoms_or_report_zero(pdb: Path, design: str) -> int:
-    # gemmi writes an EMPTY pdb (CRYST1 + END), with no error, when the source loop
-    # lacks a column it needs. Count rather than trust.
-    #
-    # UnicodeDecodeError as well as OSError: read_text() decodes, and this runs
-    # OUTSIDE design_row's try blocks, so an escaping exception would abort the whole
-    # collect with not one row written -- the failure the _write_pdb guard exists to
-    # prevent. An unreadable file counts as zero atoms and the row degrades.
+    # gemmi writes an EMPTY pdb (CRYST1 + END) without error when the loop lacks a column,
+    # so count rather than trust. UnicodeDecodeError too: read_text decodes, and this runs
+    # outside design_row's try blocks, where an escape would abort the collect with no rows.
     try:
         return sum(
             1
@@ -427,8 +406,7 @@ def _submission_meta(ctx: CollectCtx) -> dict:
 
 
 def _error_row(**known: Any) -> dict[str, Any]:
-    # Nothing measurable: every column is NA, because a 0 would be a measurement a
-    # filter could keep.
+    # Every column NA, because a 0 would be a measurement a filter could keep.
     row = {column: pd.NA for column in ALL_COLUMNS}
     row.update(known)
     return row
@@ -452,20 +430,17 @@ def _generated_files(samples: Path, key: str, suffix: str) -> list[Path]:
 
 
 def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
-    # ONE submission. The driver rebinds ctx.out_dir per submission dir, newest first,
-    # and calls this factory again for each; a design this submission did not run emits
-    # nothing, which is how the driver is told to try an older one.
+    # ONE submission: the driver rebinds ctx.out_dir per submission dir, newest first. A
+    # design this one did not run emits nothing, telling the driver to try an older one.
     meta = _submission_meta(ctx)
     tasks_root = _tasks_root(ctx, meta)
     tasks: dict[str, dict] = meta.get("tasks", {}) or {}
     rows_meta: dict[str, dict] = meta.get("rows", {}) or {}
-    # A root run iterates the task groups it recorded; a child run iterates the PARENT
-    # table's rows, each of which lives inside whichever shard task ran it.
+    # Root iterates its recorded task groups; child iterates the PARENT rows, each of which
+    # lives inside whichever shard task ran it.
     mode = str(meta.get("mode") or ("root" if ctx.parent_table is None else "child"))
     submission = ctx.out_dir.name if ctx.out_dir != ctx.leaf_dir else "flat leaf"
 
-    # The only narration worth a line: a submission that cannot produce a row at all.
-    # Every design then falls through to an older submission, or is left alone.
     if not tasks:
         print(f"submission {submission}: no per-task metadata ({SUBMISSION_META_NAME}); nothing collected from it")
     elif mode == "child" and not rows_meta:
@@ -488,8 +463,7 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
             cifs = [p for k in keys for p in _generated_files(samples, str(k), ".cif")]
             zsts = [p for k in keys for p in _generated_files(samples, str(k), ".cif.zst")]
             return unit, sorted(cifs), sorted(zsts)
-        # Sidecar predating `keys`: the whole task dir, correct because a root task
-        # only ever holds one key.
+        # Sidecar predating `keys`: the whole task dir; a root task holds one key.
         cifs = sorted(samples.glob(f"*/*{GENERATED_SUFFIX}")) if samples.is_dir() else []
         zsts = sorted(samples.glob(f"*/*{COMPRESSED_SUFFIX}")) if samples.is_dir() else []
         return unit, cifs, zsts
@@ -512,10 +486,8 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
                 data=error_data,
             ), True
 
-        # collect_from_args saves the table once, at the end, so an exception escaping
-        # here would abort the leaf with not one row written -- including rows already
-        # computed. gemmi raises on structures it will not write (a multi-character
-        # chain id has no PDB column).
+        # collect_from_args saves once at the end, so an exception here aborts the
+        # leaf with no rows, computed ones included. gemmi raises on a long chain id.
         try:
             pdb = _write_pdb(cif)
         except Exception as exc:
@@ -545,17 +517,15 @@ def collect_rfd4proteina(ctx: CollectCtx) -> CollectEach:
         ), False
 
     def was_submitted(name: str) -> bool:
-        # CollectCtx.ready for a CREATE is every parent row with a present input column
-        # (base_collect.py), NOT the rows THIS submission sent: rows dropped by -f/-w,
-        # rows of another submission, and rows of an earlier one are all in it. Emitting
-        # for those would invent phantom failures AND, worse under submission dirs, would
-        # claim the design so the driver never consults the submission that really ran it.
+        # CollectCtx.ready for a CREATE is every parent row with an input column, not
+        # the rows THIS submission sent. Emitting for those invents phantom failures
+        # and claims the design, so the driver never tries the submission that ran it.
         if mode == "child":
             return name in rows_meta
         if tasks:
             return name in tasks
-        # No sidecar. A flat legacy leaf is the whole run, so it answers for everything;
-        # a submission dir without one ran nothing this collector can attribute.
+        # No sidecar: a flat legacy leaf answers for everything; a submission dir without one
+        # ran nothing this collector can attribute.
         return ctx.out_dir == ctx.leaf_dir
 
     def one(d: DesignCtx) -> Iterable[Collected]:
